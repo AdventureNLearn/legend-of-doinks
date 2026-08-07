@@ -10,25 +10,18 @@
 
 ---
 
-## Play
+## Controls
 
-```bash
-npm install
-npm run dev
-```
+| Input | Action |
+|-------|--------|
+| **WASD** or left **stick** | Move / drive |
+| **Space** or **JMP** | Jump (on foot) |
+| **R** or **ATK** | Attack · vehicle **FIRE** |
+| **F** or **USE** | Talk · enter vehicle · doors |
+| **Q / E** or **CamL / CamR** | Orbit camera |
+| **TAP** | Start · continue dialogue · rise |
 
-Preview serves on port **8080**.
-
-| Key | Action |
-|-----|--------|
-| **Enter** | Start |
-| **WASD** | Move / drive |
-| **F** | Talk / enter vehicle |
-| **Space** | Jump / vehicle fire |
-| **R** | Attack |
-| **Q / E** | Orbit camera |
-| **Right-drag** | Free look |
-| **[ ]** | Zoom |
+**Phone:** left virtual stick · right ATK / JMP / USE + Cam. Keyboard stays fully live.
 
 ---
 
@@ -52,7 +45,7 @@ TanStack Start · React · Vite · Tailwind · three.js / React Three Fiber
 
 | Command | Purpose |
 |---------|---------|
-| `npm run dev` | Dev server (0.0.0.0:8080) |
+| `npm run dev` | Dev server |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | Production / grok.me deploy build |
 
