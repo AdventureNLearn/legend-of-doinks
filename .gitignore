@@ -7,6 +7,11 @@ dist
 *.log
 .env
 .env.local
-.vercel/output
+.vercel
 node_modules/.nitro
-/tmp
+.grok
+artifacts
+*.zip
+lod-handoff-pack
+screenshots/*.png
+!screenshots/.gitkeep
