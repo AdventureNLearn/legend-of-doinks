@@ -247,7 +247,7 @@ export function createPlayer(): Entity {
     maxHp: 100,
     radius: 12,
     color: "#4ecf6a",
-    speed: 165,
+    speed: 195,
     damage: 24,
     solid: false,
   });
@@ -959,6 +959,7 @@ export function createInitialState(): GameState {
     party: { active: [], reserve: [] },
     statuses: { bald: 0, onion: 0, serious: 0, telepathy: 0 },
     keys: new Set(),
+    stick: { x: 0, y: 0, active: false },
     pointer: { x: 0, y: 0, down: false, worldX: 0, worldY: 0 },
     camera: { x: player.x, y: player.y },
     zoom: 1,

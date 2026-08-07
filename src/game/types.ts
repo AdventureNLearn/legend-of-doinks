@@ -90,7 +90,6 @@ export type NpcId =
 
 export type VehicleKind = "mudkart" | "lilybarge" | "stinkbike";
 
-/** Modular vehicle upgrades — same spirit as character gear */
 export type VehicleModId =
   | "turbo_wheels"
   | "spike_bumper"
@@ -120,7 +119,6 @@ export type Entity = {
   damage: number;
   knock: number;
   vehicleKind?: VehicleKind;
-  /** vehicle yaw: 0 faces +Z (game +Y / "south"); A turns left */
   yaw?: number;
   driveSpeed?: number;
   mods?: VehicleModId[];
@@ -132,7 +130,6 @@ export type Entity = {
   jumpZ?: number;
   jumpVz?: number;
   onGround?: boolean;
-  /** expanded combat / party tags */
   archetype?: EnemyArchetype;
   companionId?: CompanionId;
   bossPhase?: number;
@@ -232,6 +229,13 @@ export type DialogueLine = {
   text: string;
 };
 
+/** Analog stick: x right, y down (screen), -1..1 */
+export type StickState = {
+  x: number;
+  y: number;
+  active: boolean;
+};
+
 export type GameState = {
   phase: GamePhase;
   worldId: WorldId;
@@ -249,16 +253,14 @@ export type GameState = {
   party: PartyState;
   statuses: StatusState;
   keys: Set<string>;
+  /** virtual stick / gamepad axes (screen space) */
+  stick: StickState;
   pointer: { x: number; y: number; down: boolean; worldX: number; worldY: number };
   camera: Vec2;
   zoom: number;
-  /** orbit around player/vehicle (radians); 0 = classic chase behind */
   camOrbit: number;
-  /** pitch bias — higher = steeper top-down */
   camPitch: number;
-  /** seconds remaining of manual cam lock before auto-chase soft-return */
   camManual: number;
-  /** right-drag / touch orbit active */
   camDragging: boolean;
   shake: number;
   time: number;
@@ -276,7 +278,6 @@ export type GameState = {
   interiorId: string | null;
   interiorLabel: string;
   nextId: number;
-  /** title-screen class pick before enter */
   pendingClass: ClassId;
 };
 
@@ -385,15 +386,10 @@ export function propObstacleHeight(p: PropSpec): number {
   }
 }
 
-/**
- * Vehicle / mesh forward in game plane (x, y) and R3F (x, z).
- * Model nose is +Z at yaw 0 → game +Y.
- */
 export function forwardFromYaw(yaw: number): { x: number; y: number } {
   return { x: Math.sin(yaw), y: Math.cos(yaw) };
 }
 
-/** Hostile combat targets (mudlings + seriousness faction) */
 export function isHostile(e: Entity): boolean {
   if (e.dead) return false;
   return e.kind === "mudling" || e.kind === "seriousness";

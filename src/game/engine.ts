@@ -662,25 +662,71 @@ function stepCameraOrbit(state: GameState, dt: number) {
   if (keys.has("KeyQ") || keys.has("Comma")) orbit += 1;
   if (keys.has("KeyE") || keys.has("Period")) orbit -= 1;
   if (orbit !== 0) {
-    state.camOrbit += orbit * 2.2 * dt;
-    state.camManual = 2.2;
+    state.camOrbit += orbit * 2.8 * dt;
+    state.camManual = 6;
   }
   if (keys.has("PageUp") || keys.has("Home")) {
     state.camPitch = Math.min(1.2, state.camPitch + 1.1 * dt);
-    state.camManual = 2.2;
+    state.camManual = 6;
   }
   if (keys.has("PageDown") || keys.has("End")) {
     state.camPitch = Math.max(-0.15, state.camPitch - 1.1 * dt);
-    state.camManual = 2.2;
+    state.camManual = 6;
   }
   if (state.camManual > 0) {
     state.camManual = Math.max(0, state.camManual - dt);
-  } else if (!state.camDragging) {
-    state.camOrbit *= 1 - Math.min(0.95, 1.4 * dt);
-    if (Math.abs(state.camOrbit) < 0.02) state.camOrbit = 0;
-    const targetPitch = state.inVehicleId ? 0.15 : 0.05;
-    state.camPitch += (targetPitch - state.camPitch) * Math.min(1, 1.2 * dt);
+  } else if (!state.camDragging && !state.stick.active) {
+    // Soft return — don't yank cam mid-fight
+    state.camOrbit *= 1 - Math.min(0.4, 0.18 * dt);
+    if (Math.abs(state.camOrbit) < 0.01) state.camOrbit = 0;
+    const targetPitch = state.inVehicleId ? 0.18 : 0.08;
+    state.camPitch += (targetPitch - state.camPitch) * Math.min(1, 0.35 * dt);
   }
+}
+
+/** Screen-forward / screen-right on ground plane (matches chase cam). */
+function screenAxes(state: GameState): { fx: number; fy: number; rx: number; ry: number } {
+  let heading = 0;
+  if (state.inVehicleId) {
+    const v = state.vehicles.find((x) => x.id === state.inVehicleId);
+    heading = v?.yaw ?? 0;
+  } else {
+    heading = state.player.facing - Math.PI / 2;
+  }
+  const h = heading + state.camOrbit;
+  const fx = Math.sin(h);
+  const fy = Math.cos(h);
+  const rx = Math.cos(h);
+  const ry = -Math.sin(h);
+  return { fx, fy, rx, ry };
+}
+
+/** sx = screen-right, sy = screen-forward, both -1..1 */
+function readMoveAxes(state: GameState): { sx: number; sy: number } {
+  let sx = 0;
+  let sy = 0;
+  const keys = state.keys;
+  const flip = state.statuses.telepathy > 0 ? -1 : 1;
+
+  if (keys.has("KeyW") || keys.has("ArrowUp")) sy += 1;
+  if (keys.has("KeyS") || keys.has("ArrowDown")) sy -= 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) sx -= flip;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) sx += flip;
+
+  // stick: x right, y down → forward = -y
+  if (state.stick.active) {
+    const mag = Math.hypot(state.stick.x, state.stick.y);
+    if (mag > 0.08) {
+      return { sx: state.stick.x * flip, sy: -state.stick.y };
+    }
+  }
+
+  const len = Math.hypot(sx, sy);
+  if (len > 1) {
+    sx /= len;
+    sy /= len;
+  }
+  return { sx, sy };
 }
 
 function stepVehicle(state: GameState, dt: number) {
@@ -692,9 +738,10 @@ function stepVehicle(state: GameState, dt: number) {
   if (v.attackCd > 0) v.attackCd -= dt;
 
   const keys = state.keys;
-  let steer = 0;
-  // telepathy reverses A/D briefly
   const flip = state.statuses.telepathy > 0 ? -1 : 1;
+
+  // A = left on chase cam, D = right
+  let steer = 0;
   if (keys.has("KeyA") || keys.has("ArrowLeft")) steer -= flip;
   if (keys.has("KeyD") || keys.has("ArrowRight")) steer += flip;
 
@@ -702,23 +749,36 @@ function stepVehicle(state: GameState, dt: number) {
   if (keys.has("KeyW") || keys.has("ArrowUp")) throttle += 1;
   if (keys.has("KeyS") || keys.has("ArrowDown")) throttle -= 1;
 
-  const turbo = hasMod(v, "turbo_wheels") ? 1.25 : 1;
-  const grip = (hasMod(v, "grip_tires") ? 1.15 : 1) * (state.skills.grip >= 4 ? 1.08 : 1);
-  const maxSp = v.speed * turbo;
-  const accel = maxSp * 2.5;
+  // Analog stick: up = throttle, x = steer
+  if (state.stick.active) {
+    const sm = Math.hypot(state.stick.x, state.stick.y);
+    if (sm > 0.08) {
+      throttle = -state.stick.y;
+      steer = state.stick.x * flip;
+      if (Math.abs(steer) > 0.12) {
+        steer = Math.sign(steer) * Math.min(1, Math.abs(steer) * 1.2);
+      }
+    }
+  }
+
+  const turbo = hasMod(v, "turbo_wheels") ? 1.28 : 1;
+  const grip = (hasMod(v, "grip_tires") ? 1.2 : 1) * (state.skills.grip >= 4 ? 1.1 : 1);
+  const maxSp = v.speed * turbo * 1.05;
+  const accel = maxSp * 3.2;
   v.driveSpeed = v.driveSpeed ?? 0;
   v.yaw = v.yaw ?? 0;
   v.driveSpeed += throttle * accel * dt;
-  v.driveSpeed *= 1 - Math.min(0.95, 1.6 * dt);
-  if (!throttle) v.driveSpeed *= 1 - Math.min(0.95, 3.2 * dt);
-  v.driveSpeed = Math.max(-maxSp * 0.45, Math.min(maxSp, v.driveSpeed));
+  v.driveSpeed *= 1 - Math.min(0.9, 1.1 * dt);
+  if (Math.abs(throttle) < 0.05) v.driveSpeed *= 1 - Math.min(0.9, 2.4 * dt);
+  v.driveSpeed = Math.max(-maxSp * 0.5, Math.min(maxSp, v.driveSpeed));
 
   const sp = Math.abs(v.driveSpeed);
-  const speedFactor = Math.min(1, sp / (maxSp * 0.35 + 1));
+  // turn well even when slow — arcade kart feel
+  const speedFactor = Math.max(0.55, Math.min(1, sp / (maxSp * 0.28 + 1)));
   const reverse = v.driveSpeed >= 0 ? 1 : -1;
   const turnRate =
-    (v.vehicleKind === "stinkbike" ? 2.9 : v.vehicleKind === "mudkart" ? 2.25 : 1.65) * grip;
-  v.yaw += steer * turnRate * Math.max(0.25, speedFactor) * reverse * dt;
+    (v.vehicleKind === "stinkbike" ? 3.4 : v.vehicleKind === "mudkart" ? 2.85 : 2.0) * grip;
+  v.yaw += steer * turnRate * speedFactor * reverse * dt;
 
   const f = forwardFromYaw(v.yaw);
   const nx = v.x + f.x * v.driveSpeed * dt;
@@ -729,22 +789,22 @@ function stepVehicle(state: GameState, dt: number) {
     v.x = Math.max(40, Math.min(WORLD_SIZE - 40, nx));
     v.y = Math.max(40, Math.min(WORLD_SIZE - 40, ny));
   } else {
-    const ok = !water && canStand(state, nx, ny, v.radius * 0.55, { vehicle: true });
+    const ok = !water && canStand(state, nx, ny, v.radius * 0.5, { vehicle: true });
     if (ok) {
       v.x = nx;
       v.y = ny;
-    } else if (!water && canStand(state, nx, v.y, v.radius * 0.55, { vehicle: true })) {
+    } else if (!water && canStand(state, nx, v.y, v.radius * 0.5, { vehicle: true })) {
       v.x = nx;
-      v.driveSpeed *= 0.85;
-    } else if (!water && canStand(state, v.x, ny, v.radius * 0.55, { vehicle: true })) {
+      v.driveSpeed *= 0.9;
+    } else if (!water && canStand(state, v.x, ny, v.radius * 0.5, { vehicle: true })) {
       v.y = ny;
-      v.driveSpeed *= 0.85;
+      v.driveSpeed *= 0.9;
     } else {
-      if (sp > 80) {
-        spawnExplosion(state, v.x + f.x * 20, v.y + f.y * 20, 28, "#ffaa44");
-        state.shake = Math.min(14, state.shake + 5);
+      if (sp > 100) {
+        spawnExplosion(state, v.x + f.x * 20, v.y + f.y * 20, 24, "#ffaa44");
+        state.shake = Math.min(12, state.shake + 4);
       }
-      v.driveSpeed *= 0.35;
+      v.driveSpeed *= 0.55;
     }
   }
 
@@ -767,12 +827,12 @@ function stepVehicle(state: GameState, dt: number) {
       (hasMod(v, "crown_plating") ? 1.1 : 1);
     for (const e of state.entities) {
       if (!isHostile(e) || e.launched) continue;
-      if (dist(v, e) < v.radius + e.radius + 4) {
+      if (dist(v, e) < v.radius + e.radius + 6) {
         damageEntity(state, e, ramDmg * dt * 8, v, { source: "vehicle" });
         const n = normalize(e.x - v.x, e.y - v.y);
-        e.x += n.x * 40 * dt * 8;
-        e.y += n.y * 40 * dt * 8;
-        v.driveSpeed *= hasMod(v, "spike_bumper") ? 0.92 : 0.82;
+        e.x += n.x * 50 * dt * 8;
+        e.y += n.y * 50 * dt * 8;
+        v.driveSpeed *= hasMod(v, "spike_bumper") ? 0.96 : 0.9;
         if (hasMod(v, "laugh_exhaust") && Math.random() < 0.08) {
           pushFloat(state, v.x, v.y - 10, "heh", "#7dffb0");
         }
@@ -786,21 +846,26 @@ function stepVehicle(state: GameState, dt: number) {
 function stepOnFoot(state: GameState, dt: number) {
   const p = state.player;
   const keys = state.keys;
-  let mx = 0;
-  let my = 0;
-  const flip = state.statuses.telepathy > 0 ? -1 : 1;
-  if (keys.has("KeyW") || keys.has("ArrowUp")) my -= 1;
-  if (keys.has("KeyS") || keys.has("ArrowDown")) my += 1;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= flip;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) mx += flip;
+  const { sx, sy } = readMoveAxes(state);
+  const { fx, fy, rx, ry } = screenAxes(state);
 
-  if (state.pointer.down && !state.camDragging) {
+  // world velocity from screen axes (camera-relative)
+  let wx = rx * sx + fx * sy;
+  let wy = ry * sx + fy * sy;
+
+  // mouse click-to-walk only when stick idle
+  if (
+    !state.stick.active &&
+    state.pointer.down &&
+    !state.camDragging &&
+    Math.hypot(sx, sy) < 0.05
+  ) {
     const dx = state.pointer.worldX - p.x;
     const dy = state.pointer.worldY - p.y;
-    if (Math.hypot(dx, dy) > 12) {
+    if (Math.hypot(dx, dy) > 18) {
       const n = normalize(dx, dy);
-      mx = n.x;
-      my = n.y;
+      wx = n.x;
+      wy = n.y;
     }
   }
 
@@ -809,21 +874,24 @@ function stepOnFoot(state: GameState, dt: number) {
   }
   stepJump(state, p, dt);
 
-  const onionSlow = state.statuses.onion > 0 ? 0.85 : 1;
-  if (mx !== 0 || my !== 0) {
-    const n = normalize(mx, my);
+  const onionSlow = state.statuses.onion > 0 ? 0.88 : 1;
+  const len = Math.hypot(wx, wy);
+  if (len > 0.05) {
+    const n = normalize(wx, wy);
     const sp =
       p.speed *
+      1.22 *
       onionSlow *
-      (isOnRoad(state.worldId, p.x, p.y) && !state.interiorId ? 1.15 : 1) *
-      ((p.jumpZ ?? 0) > 4 ? 1.05 : 1);
+      (isOnRoad(state.worldId, p.x, p.y) && !state.interiorId ? 1.18 : 1) *
+      ((p.jumpZ ?? 0) > 4 ? 1.06 : 1) *
+      Math.min(1, len);
     tryMove(state, p, p.x + n.x * sp * dt, p.y + n.y * sp * dt);
     p.facing = Math.atan2(n.y, n.x);
     p.vx = n.x * sp;
     p.vy = n.y * sp;
   } else {
-    p.vx *= 0.8;
-    p.vy *= 0.8;
+    p.vx *= 0.75;
+    p.vy *= 0.75;
   }
 
   for (const e of state.entities) {
@@ -833,7 +901,7 @@ function stepOnFoot(state: GameState, dt: number) {
     const min = p.radius + e.radius;
     if (d < min && d > 0.1) {
       const n = normalize(p.x - e.x, p.y - e.y);
-      const push = (min - d) * 0.35;
+      const push = (min - d) * 0.22;
       const nx = p.x + n.x * push;
       const ny = p.y + n.y * push;
       if (canStand(state, nx, ny, p.radius * 0.6, { airZ: p.jumpZ ?? 0 })) {
@@ -1229,7 +1297,7 @@ export function startGame(state: GameState) {
   state.camOrbit = 0;
   state.camPitch = 0.05;
   state.message =
-    "W forward · A/D steer · Q/E cam · Space jump · R bash · F talk/vehicle · Tap works";
+    "Stick / WASD = move (camera-relative) · A/D steer in vehicles · Q/E cam · Space jump · R bash · F use";
   state.messageTimer = 5;
 }
 
@@ -1237,6 +1305,7 @@ export function restartGame(state: GameState) {
   const next = createInitialState();
   Object.assign(state, next);
   state.keys = new Set();
+  state.stick = { x: 0, y: 0, active: false };
 }
 
 export const TILE = 48;

@@ -478,11 +478,15 @@ export function Scene3D({ stateRef, onHud }: Props) {
         e.button === 2 || e.button === 1 || e.altKey || e.ctrlKey || e.metaKey;
       if (orbit) {
         state.camDragging = true;
-        state.camManual = 3;
+        state.camManual = 6;
         e.preventDefault();
         return;
       }
 
+      // touch uses MobilePad; only mouse click-to-walk / drag
+      if (e.pointerType === "touch") {
+        return;
+      }
       state.pointer.down = true;
       setWorldFromEvent(e.clientX, e.clientY);
     };
@@ -493,9 +497,9 @@ export function Scene3D({ stateRef, onHud }: Props) {
         const dx = e.clientX - lastPtr.current.x;
         const dy = e.clientY - lastPtr.current.y;
         lastPtr.current = { x: e.clientX, y: e.clientY };
-        state.camOrbit -= dx * 0.008;
+        state.camOrbit -= dx * 0.01;
         state.camPitch = Math.max(-0.15, Math.min(1.2, state.camPitch + dy * 0.004));
-        state.camManual = 3;
+        state.camManual = 6;
         onHud();
         return;
       }

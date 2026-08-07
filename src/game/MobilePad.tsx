@@ -2,9 +2,11 @@ import { useCallback, useRef, useState } from "react";
 import type { GameState } from "./types";
 import { interact } from "./engine";
 
-const MOVE = ["KeyW", "KeyA", "KeyS", "KeyD"] as const;
-
-/** Virtual stick + ATK/JMP/USE/Cam for phones. Maps into the same keys Set as WASD. */
+/**
+ * Large virtual stick + action cluster.
+ * Writes analog stick (screen space) into state.stick — engine turns that
+ * into camera-relative move / vehicle throttle+steer.
+ */
 export function MobilePad({
   stateRef,
   onHud,
@@ -19,98 +21,145 @@ export function MobilePad({
   const baseRef = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const active = useRef(false);
+  const ptrId = useRef<number | null>(null);
 
   const clear = useCallback(() => {
-    for (const c of MOVE) stateRef.current.keys.delete(c);
+    const s = stateRef.current;
+    s.stick.x = 0;
+    s.stick.y = 0;
+    s.stick.active = false;
     setKnob({ x: 0, y: 0 });
     active.current = false;
+    ptrId.current = null;
   }, [stateRef]);
 
   const apply = useCallback(
-    (dx: number, dy: number) => {
-      const max = 42;
+    (clientX: number, clientY: number) => {
+      const el = baseRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const dx = clientX - r.left - r.width / 2;
+      const dy = clientY - r.top - r.height / 2;
+      const max = Math.min(r.width, r.height) * 0.42;
       const len = Math.hypot(dx, dy);
-      const nx = len > 0 ? dx / len : 0;
-      const ny = len > 0 ? dy / len : 0;
       const c = Math.min(len, max);
-      setKnob({ x: nx * c, y: ny * c });
-      for (const k of MOVE) stateRef.current.keys.delete(k);
-      if (c < 10) return;
-      if (ny < -0.35) stateRef.current.keys.add("KeyW");
-      if (ny > 0.35) stateRef.current.keys.add("KeyS");
-      if (nx < -0.35) stateRef.current.keys.add("KeyA");
-      if (nx > 0.35) stateRef.current.keys.add("KeyD");
+      const nx = len > 0.001 ? (dx / len) * c : 0;
+      const ny = len > 0.001 ? (dy / len) * c : 0;
+      setKnob({ x: nx, y: ny });
+
+      // deadzone ~12% of radius — then full analog
+      const dead = max * 0.12;
+      const s = stateRef.current;
+      if (c < dead) {
+        s.stick.x = 0;
+        s.stick.y = 0;
+        s.stick.active = true;
+        return;
+      }
+      const mag = Math.min(1, (c - dead) / (max - dead));
+      s.stick.x = (dx / len) * mag;
+      s.stick.y = (dy / len) * mag;
+      s.stick.active = true;
     },
     [stateRef],
   );
 
   if (!visible) return null;
 
+  const btn =
+    "flex h-16 w-16 items-center justify-center rounded-full border-2 bg-ui-panel/95 text-sm font-black shadow-xl active:scale-95 sm:h-14 sm:w-14 sm:text-xs";
+
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-8 z-30 flex items-end justify-between px-3">
+    <div className="pointer-events-none absolute inset-x-0 bottom-10 z-30 flex items-end justify-between px-3 sm:bottom-8 sm:px-4">
+      {/* Stick */}
       <div
         ref={baseRef}
-        className="pointer-events-auto relative h-[7.5rem] w-[7.5rem] touch-none rounded-full border-2 border-ui-border/80 bg-ui-bg/55 shadow-lg"
+        className="pointer-events-auto relative h-[9.5rem] w-[9.5rem] touch-none select-none rounded-full border-[3px] border-accent/40 bg-ui-bg/70 shadow-2xl sm:h-[8rem] sm:w-[8rem]"
         style={{ touchAction: "none" }}
         onPointerDown={(e) => {
           e.preventDefault();
           e.stopPropagation();
           active.current = true;
+          ptrId.current = e.pointerId;
           (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-          const r = baseRef.current!.getBoundingClientRect();
-          apply(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+          apply(e.clientX, e.clientY);
         }}
         onPointerMove={(e) => {
-          if (!active.current) return;
+          if (!active.current || (ptrId.current != null && e.pointerId !== ptrId.current)) return;
           e.preventDefault();
-          const r = baseRef.current!.getBoundingClientRect();
-          apply(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+          e.stopPropagation();
+          apply(e.clientX, e.clientY);
         }}
-        onPointerUp={() => clear()}
+        onPointerUp={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          clear();
+        }}
         onPointerCancel={() => clear()}
+        onLostPointerCapture={() => clear()}
       >
+        <div className="pointer-events-none absolute inset-3 rounded-full border border-ui-border/50" />
         <div
-          className="pointer-events-none absolute left-1/2 top-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent/50 bg-swamp-mid/90"
+          className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-moss/90 shadow-lg sm:h-14 sm:w-14"
           style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
         />
+        <span className="pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-ui-muted">
+          MOVE
+        </span>
       </div>
-      <div className="pointer-events-auto flex flex-col items-end gap-2">
+
+      {/* Actions */}
+      <div className="pointer-events-auto flex flex-col items-end gap-2.5">
         <div className="flex gap-2">
           <button
             type="button"
-            className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-ui-border bg-ui-panel/90 text-xs font-bold"
+            className={`${btn} border-ui-border text-ui-text`}
+            style={{ touchAction: "none" }}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               stateRef.current.keys.add("KeyQ");
+              stateRef.current.camManual = 5;
             }}
             onPointerUp={() => stateRef.current.keys.delete("KeyQ")}
+            onPointerCancel={() => stateRef.current.keys.delete("KeyQ")}
             onPointerLeave={() => stateRef.current.keys.delete("KeyQ")}
           >
-            CamL
+            ↺
           </button>
           <button
             type="button"
-            className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-ui-border bg-ui-panel/90 text-xs font-bold"
+            className={`${btn} border-ui-border text-ui-text`}
+            style={{ touchAction: "none" }}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               stateRef.current.keys.add("KeyE");
+              stateRef.current.camManual = 5;
             }}
             onPointerUp={() => stateRef.current.keys.delete("KeyE")}
+            onPointerCancel={() => stateRef.current.keys.delete("KeyE")}
             onPointerLeave={() => stateRef.current.keys.delete("KeyE")}
           >
-            CamR
+            ↻
           </button>
         </div>
         <div className="flex gap-2">
           <button
             type="button"
-            className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-accent/50 bg-ui-panel/90 text-xs font-bold text-accent"
+            className={`${btn} border-accent/60 text-accent`}
+            style={{ touchAction: "none" }}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               if (inVehicle) stateRef.current.keys.add("Space");
               else stateRef.current.keys.add("KeyR");
             }}
             onPointerUp={() => {
+              stateRef.current.keys.delete("Space");
+              stateRef.current.keys.delete("KeyR");
+            }}
+            onPointerCancel={() => {
               stateRef.current.keys.delete("Space");
               stateRef.current.keys.delete("KeyR");
             }}
@@ -123,31 +172,37 @@ export function MobilePad({
           </button>
           <button
             type="button"
-            className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-gold/60 bg-ui-panel/90 text-xs font-bold text-gold"
+            className={`${btn} border-gold/70 text-gold`}
+            style={{ touchAction: "none" }}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               if (!inVehicle) stateRef.current.keys.add("Space");
             }}
             onPointerUp={() => {
+              if (!inVehicle) stateRef.current.keys.delete("Space");
+            }}
+            onPointerCancel={() => {
               if (!inVehicle) stateRef.current.keys.delete("Space");
             }}
             onPointerLeave={() => {
               if (!inVehicle) stateRef.current.keys.delete("Space");
             }}
           >
-            {inVehicle ? "-" : "JMP"}
+            {inVehicle ? "—" : "JMP"}
           </button>
           <button
             type="button"
-            className="flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 border-moss bg-ui-panel/90 text-xs font-bold text-moss-bright"
+            className={`${btn} flex-col border-moss text-moss-bright`}
+            style={{ touchAction: "none" }}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               interact(stateRef.current);
               onHud();
             }}
           >
             USE
-            <span className="text-[9px] opacity-70">F</span>
           </button>
         </div>
       </div>
