@@ -885,6 +885,7 @@ export function loadWorld(state: GameState, worldId: WorldId, px?: number, py?: 
   state.player.jumpVz = 0;
   state.player.onGround = true;
   state.camOrbit = 0;
+  state.camYaw = state.player.facing - Math.PI / 2;
   state.camManual = 0;
 
   // Hide recruit NPCs already in party; re-seed active party members as followers
@@ -964,6 +965,7 @@ export function createInitialState(): GameState {
     camera: { x: player.x, y: player.y },
     zoom: 1,
     camOrbit: 0,
+    camYaw: 0,
     camPitch: 0.05,
     camManual: 0,
     camDragging: false,

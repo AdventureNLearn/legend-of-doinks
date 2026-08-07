@@ -113,13 +113,45 @@ export function MobilePad({
         <div className="flex gap-2">
           <button
             type="button"
+            className={`${btn} border-gold/50 text-gold`}
+            style={{ touchAction: "none" }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              stateRef.current.zoom = Math.min(4.5, stateRef.current.zoom + 0.45);
+              onHud();
+            }}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className={`${btn} border-gold/50 text-gold`}
+            style={{ touchAction: "none" }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              stateRef.current.zoom = Math.max(0.4, stateRef.current.zoom - 0.45);
+              onHud();
+            }}
+          >
+            +
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
             className={`${btn} border-ui-border text-ui-text`}
             style={{ touchAction: "none" }}
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              stateRef.current.keys.add("KeyQ");
-              stateRef.current.camManual = 5;
+              const s = stateRef.current;
+              if (s.inVehicleId) s.keys.add("KeyQ");
+              else {
+                s.camYaw += 0.35;
+                s.camManual = 8;
+              }
             }}
             onPointerUp={() => stateRef.current.keys.delete("KeyQ")}
             onPointerCancel={() => stateRef.current.keys.delete("KeyQ")}
@@ -134,8 +166,12 @@ export function MobilePad({
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              stateRef.current.keys.add("KeyE");
-              stateRef.current.camManual = 5;
+              const s = stateRef.current;
+              if (s.inVehicleId) s.keys.add("KeyE");
+              else {
+                s.camYaw -= 0.35;
+                s.camManual = 8;
+              }
             }}
             onPointerUp={() => stateRef.current.keys.delete("KeyE")}
             onPointerCancel={() => stateRef.current.keys.delete("KeyE")}

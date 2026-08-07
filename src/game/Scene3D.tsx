@@ -55,18 +55,18 @@ function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }
     const groundY = game.interiorId ? 0 : heightAt(game.worldId, p.x, p.y);
     const jumpLift = (p.jumpZ ?? 0) / SCALE;
     const z = game.zoom;
-    const dist = (game.inVehicleId ? 5.2 : 4.0) * z;
-    const height = (2.6 + game.camPitch * 2.4) * z + 0.5;
+    // wider pullback so zoom-out actually opens the field
+    const dist = (game.inVehicleId ? 5.6 : 4.4) * z;
+    const height = (2.5 + game.camPitch * 2.6) * z + 0.45;
 
-    let heading = 0;
+    // STABLE camera heading — camYaw on foot (not player facing)
+    let heading = game.camYaw;
     if (game.inVehicleId) {
       const v = game.vehicles.find((x) => x.id === game.inVehicleId);
-      heading = v?.yaw ?? 0;
-    } else {
-      heading = p.facing - Math.PI / 2;
+      heading = (v?.yaw ?? 0) + game.camOrbit;
     }
 
-    const camAng = heading + Math.PI + game.camOrbit;
+    const camAng = heading + Math.PI;
     const ox = Math.sin(camAng) * dist;
     const oz = Math.cos(camAng) * dist;
 
@@ -91,20 +91,16 @@ function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }
 
     cam.position.copy(smooth.current);
     cam.up.set(0, 1, 0);
-    let lookX = px;
-    let lookZ = pz;
-    if (game.inVehicleId) {
-      const v = game.vehicles.find((x) => x.id === game.inVehicleId);
-      const f = forwardFromYaw(v?.yaw ?? 0);
-      lookX = px + (f.x * 1.4) / 1;
-      lookZ = pz + (f.y * 1.4) / 1;
-    }
+    // look along camera heading a bit ahead of king
+    const lookAhead = game.inVehicleId ? 1.6 : 1.1;
+    const lookX = px + Math.sin(heading) * lookAhead;
+    const lookZ = pz + Math.cos(heading) * lookAhead;
     cam.lookAt(lookX, groundY + 1.15 + jumpLift, lookZ);
 
     if (cam.isPerspectiveCamera) {
-      cam.fov = z > 1.6 ? 48 : 52;
+      cam.fov = z > 2.2 ? 46 : z > 1.4 ? 50 : 54;
       cam.near = 0.1;
-      cam.far = 400;
+      cam.far = 500;
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld(true);
@@ -116,6 +112,7 @@ function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }
         zoom: z,
         jump: p.jumpZ ?? 0,
         orbit: game.camOrbit,
+        camYaw: game.camYaw,
         heading,
         world: game.worldId,
         vehicle: game.inVehicleId,
@@ -250,7 +247,7 @@ function WorldScene({
   return (
     <>
       <color attach="background" args={[meta.sky]} />
-      <fog attach="fog" args={[meta.fog, 22 + state.zoom * 10, 70 + state.zoom * 45]} />
+      <fog attach="fog" args={[meta.fog, 18 + state.zoom * 14, 55 + state.zoom * 70]} />
       <ambientLight intensity={0.55} />
       <directionalLight
         castShadow
@@ -427,7 +424,7 @@ export function Scene3D({ stateRef, onHud }: Props) {
         s.camPitch = Math.max(-0.15, Math.min(1.2, s.camPitch + e.deltaY * 0.0015));
         s.camManual = 2.5;
       } else {
-        s.zoom = Math.max(0.5, Math.min(2.8, s.zoom + e.deltaY * 0.0015));
+        s.zoom = Math.max(0.4, Math.min(4.5, s.zoom + e.deltaY * 0.0028));
       }
       onHud();
     };

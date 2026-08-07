@@ -259,6 +259,7 @@ export type GameState = {
   camera: Vec2;
   zoom: number;
   camOrbit: number;
+  camYaw: number;
   camPitch: number;
   camManual: number;
   camDragging: boolean;

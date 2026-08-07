@@ -124,6 +124,7 @@ export function LegendOfDoinks() {
       },
       getJump: () => stateRef.current.player.jumpZ ?? 0,
       getOrbit: () => stateRef.current.camOrbit,
+      getCamYaw: () => stateRef.current.camYaw,
       setKeys: (codes: string[]) => {
         stateRef.current.keys = new Set(codes);
       },
@@ -165,46 +166,52 @@ export function LegendOfDoinks() {
           <button
             type="button"
             onClick={() => {
-              stateRef.current.camOrbit += 0.45;
-              stateRef.current.camManual = 3;
+              const s = stateRef.current;
+              if (s.inVehicleId) s.camOrbit += 0.4;
+              else s.camYaw += 0.4;
+              s.camManual = 8;
               onHud();
             }}
             className="rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss"
             title="Orbit cam left"
           >
-            ↺ Cam
+            ↺
           </button>
           <button
             type="button"
             onClick={() => {
-              stateRef.current.camOrbit -= 0.45;
-              stateRef.current.camManual = 3;
+              const s = stateRef.current;
+              if (s.inVehicleId) s.camOrbit -= 0.4;
+              else s.camYaw -= 0.4;
+              s.camManual = 8;
               onHud();
             }}
             className="rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss"
             title="Orbit cam right"
           >
-            ↻ Cam
+            ↻
           </button>
           <button
             type="button"
             onClick={() => {
-              stateRef.current.zoom = Math.min(2.8, stateRef.current.zoom + 0.35);
+              stateRef.current.zoom = Math.min(4.5, stateRef.current.zoom + 0.4);
               onHud();
             }}
-            className="hidden rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss sm:inline-flex"
+            className="rounded-lg border border-gold/40 bg-swamp-mid px-2.5 py-1.5 text-xs font-bold text-gold hover:border-gold"
+            title="Zoom out"
           >
-            − Field
+            −
           </button>
           <button
             type="button"
             onClick={() => {
-              stateRef.current.zoom = Math.max(0.5, stateRef.current.zoom - 0.35);
+              stateRef.current.zoom = Math.max(0.4, stateRef.current.zoom - 0.4);
               onHud();
             }}
-            className="hidden rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss sm:inline-flex"
+            className="rounded-lg border border-gold/40 bg-swamp-mid px-2.5 py-1.5 text-xs font-bold text-gold hover:border-gold"
+            title="Zoom in"
           >
-            + Close
+            +
           </button>
           <button
             type="button"
@@ -499,7 +506,7 @@ export function LegendOfDoinks() {
         {/* Title/dead already have TAP; keep cam hint on play */}
         {showPad && (
           <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 bg-ui-bg/75 px-2 py-1.5 text-center text-[10px] text-ui-muted backdrop-blur sm:text-[11px]">
-            Stick move · ATK / JMP / USE · CamL/R ·{" "}
+            Stick move · <span className="text-gold">−/+ zoom</span> · ATK/JMP/USE · cam ·{" "}
             <span className="text-accent">1/2/3 skills</span> ·{" "}
             <span className="text-gold">{SIGN_OFF}</span>
           </div>
@@ -565,6 +572,7 @@ declare global {
       getSpeed: () => number;
       getJump?: () => number;
       getOrbit?: () => number;
+      getCamYaw?: () => number;
       setKeys?: (codes: string[]) => void;
     };
   }

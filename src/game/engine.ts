@@ -588,9 +588,10 @@ function enterVehicle(state: GameState, v: Entity) {
   state.player.jumpVz = 0;
   state.player.onGround = true;
   state.camOrbit = 0;
+  state.camYaw = v.yaw ?? 0;
   state.camManual = 0;
   const mods = (v.mods || []).length;
-  state.message = `Driving ${v.name}${mods ? ` · ${mods} mods` : ""} — W forward · Q/E or drag cam · F exit`;
+  state.message = `Driving ${v.name}${mods ? ` · ${mods} mods` : ""} — stick/W drive · Q/E cam · F exit`;
   state.messageTimer = 3;
 }
 
@@ -614,7 +615,9 @@ function exitVehicle(state: GameState) {
   state.player.jumpZ = 0;
   state.player.jumpVz = 0;
   state.player.onGround = true;
-  state.message = "On foot — Space hop · R bash · Q/E rotate cam";
+  if (v) state.camYaw = v.yaw ?? state.camYaw;
+  state.camOrbit = 0;
+  state.message = "On foot — stick/WASD move · Q/E cam · Space hop · R bash";
   state.messageTimer = 1.5;
 }
 
@@ -662,38 +665,46 @@ function stepCameraOrbit(state: GameState, dt: number) {
   if (keys.has("KeyQ") || keys.has("Comma")) orbit += 1;
   if (keys.has("KeyE") || keys.has("Period")) orbit -= 1;
   if (orbit !== 0) {
-    state.camOrbit += orbit * 2.8 * dt;
-    state.camManual = 6;
+    if (state.inVehicleId) {
+      state.camOrbit += orbit * 2.8 * dt;
+    } else {
+      // absolute free-look yaw on foot
+      state.camYaw += orbit * 2.8 * dt;
+    }
+    state.camManual = 8;
   }
   if (keys.has("PageUp") || keys.has("Home")) {
-    state.camPitch = Math.min(1.2, state.camPitch + 1.1 * dt);
-    state.camManual = 6;
+    state.camPitch = Math.min(1.35, state.camPitch + 1.1 * dt);
+    state.camManual = 8;
   }
   if (keys.has("PageDown") || keys.has("End")) {
-    state.camPitch = Math.max(-0.15, state.camPitch - 1.1 * dt);
-    state.camManual = 6;
+    state.camPitch = Math.max(-0.2, state.camPitch - 1.1 * dt);
+    state.camManual = 8;
   }
   if (state.camManual > 0) {
     state.camManual = Math.max(0, state.camManual - dt);
-  } else if (!state.camDragging && !state.stick.active) {
-    // Soft return — don't yank cam mid-fight
-    state.camOrbit *= 1 - Math.min(0.4, 0.18 * dt);
-    if (Math.abs(state.camOrbit) < 0.01) state.camOrbit = 0;
-    const targetPitch = state.inVehicleId ? 0.18 : 0.08;
-    state.camPitch += (targetPitch - state.camPitch) * Math.min(1, 0.35 * dt);
+  } else if (!state.camDragging) {
+    if (state.inVehicleId) {
+      // soft return free-look around vehicle only
+      state.camOrbit *= 1 - Math.min(0.5, 0.35 * dt);
+      if (Math.abs(state.camOrbit) < 0.015) state.camOrbit = 0;
+    }
+    // on foot: DO NOT auto-spin camYaw toward facing (that caused the glitch)
+    const targetPitch = state.inVehicleId ? 0.18 : 0.12;
+    state.camPitch += (targetPitch - state.camPitch) * Math.min(1, 0.4 * dt);
   }
 }
 
-/** Screen-forward / screen-right on ground plane (matches chase cam). */
+/**
+ * Screen axes from STABLE camera yaw — never from live facing.
+ * On foot: camYaw. In vehicle: vehicle yaw + camOrbit free-look.
+ */
 function screenAxes(state: GameState): { fx: number; fy: number; rx: number; ry: number } {
-  let heading = 0;
+  let h = state.camYaw;
   if (state.inVehicleId) {
     const v = state.vehicles.find((x) => x.id === state.inVehicleId);
-    heading = v?.yaw ?? 0;
-  } else {
-    heading = state.player.facing - Math.PI / 2;
+    h = (v?.yaw ?? 0) + state.camOrbit;
   }
-  const h = heading + state.camOrbit;
   const fx = Math.sin(h);
   const fy = Math.cos(h);
   const rx = Math.cos(h);
@@ -701,7 +712,6 @@ function screenAxes(state: GameState): { fx: number; fy: number; rx: number; ry:
   return { fx, fy, rx, ry };
 }
 
-/** sx = screen-right, sy = screen-forward, both -1..1 */
 function readMoveAxes(state: GameState): { sx: number; sy: number } {
   let sx = 0;
   let sy = 0;
@@ -1144,10 +1154,10 @@ export function step(state: GameState, dt: number) {
 
   const keys = state.keys;
   if (keys.has("BracketLeft") || keys.has("Minus") || keys.has("NumpadSubtract")) {
-    state.zoom = Math.min(2.8, state.zoom + dt * 0.9);
+    state.zoom = Math.min(4.5, state.zoom + dt * 1.4);
   }
   if (keys.has("BracketRight") || keys.has("Equal") || keys.has("NumpadAdd")) {
-    state.zoom = Math.max(0.5, state.zoom - dt * 0.9);
+    state.zoom = Math.max(0.4, state.zoom - dt * 1.4);
   }
 
   stepCameraOrbit(state, dt);
@@ -1295,10 +1305,13 @@ export function startGame(state: GameState) {
   state.skills.classId = cls;
   state.phase = "playing";
   state.camOrbit = 0;
-  state.camPitch = 0.05;
+  // look "north" (+Y) at spawn — stable, not tied to facing spin
+  state.camYaw = 0;
+  state.camPitch = 0.12;
+  state.zoom = Math.max(state.zoom, 1.35);
   state.message =
-    "Stick / WASD = move (camera-relative) · A/D steer in vehicles · Q/E cam · Space jump · R bash · F use";
-  state.messageTimer = 5;
+    "Stick/WASD = camera-relative · −/+ zoom · Q/E cam · Space jump · R bash · F use";
+  state.messageTimer = 4.5;
 }
 
 export function restartGame(state: GameState) {
@@ -1306,6 +1319,8 @@ export function restartGame(state: GameState) {
   Object.assign(state, next);
   state.keys = new Set();
   state.stick = { x: 0, y: 0, active: false };
+  state.camYaw = 0;
+  state.camOrbit = 0;
 }
 
 export const TILE = 48;
