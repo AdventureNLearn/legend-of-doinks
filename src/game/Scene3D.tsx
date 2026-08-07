@@ -21,10 +21,6 @@ type Props = {
   onHud: () => void;
 };
 
-/**
- * Chase cam: sits BEHIND vehicle nose (forwardFromYaw).
- * camOrbit rotates around the king; right-drag / Q-E set it.
- */
 function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }) {
   const { camera } = useThree();
   const smooth = useRef(new THREE.Vector3(20, 10, 28));
@@ -62,18 +58,14 @@ function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }
     const dist = (game.inVehicleId ? 5.2 : 4.0) * z;
     const height = (2.6 + game.camPitch * 2.4) * z + 0.5;
 
-    // Heading the camera chases behind
     let heading = 0;
     if (game.inVehicleId) {
       const v = game.vehicles.find((x) => x.id === game.inVehicleId);
       heading = v?.yaw ?? 0;
     } else {
-      // facing is atan2(dy, dx) — convert to yaw where 0 = +Z
-      // atan2(y,x): 0 = +X; yaw 0 = +Z → yaw = facing - PI/2 ... use velocity/facing
       heading = p.facing - Math.PI / 2;
     }
 
-    // Camera sits opposite of forward + orbit offset
     const camAng = heading + Math.PI + game.camOrbit;
     const ox = Math.sin(camAng) * dist;
     const oz = Math.cos(camAng) * dist;
@@ -88,7 +80,6 @@ function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }
       smooth.current.copy(desired);
       ready.current = true;
     } else {
-      // snappier while driving so it doesn't lag into reverse-feel
       const lerpRate = game.inVehicleId ? 7.5 : 5.5;
       smooth.current.lerp(desired, 1 - Math.exp(-lerpRate * d));
     }
@@ -100,7 +91,6 @@ function GtaCamera({ stateRef }: { stateRef: React.MutableRefObject<GameState> }
 
     cam.position.copy(smooth.current);
     cam.up.set(0, 1, 0);
-    // look slightly ahead of the nose so forward reads clearly
     let lookX = px;
     let lookZ = pz;
     if (game.inVehicleId) {
@@ -180,7 +170,13 @@ function FXLayer({
       {s.projectiles.map((pr) => {
         const gy = s.interiorId ? 0.6 : heightAt(worldId, pr.x, pr.y) + 0.7;
         const col =
-          pr.kind === "stink_bolt" ? "#a0ff60" : pr.kind === "tongue" ? "#ff88aa" : "#8a6a3a";
+          pr.kind === "stink_bolt"
+            ? "#a0ff60"
+            : pr.kind === "tongue"
+              ? "#ff88aa"
+              : pr.kind === "lecture" || pr.kind === "paper"
+                ? "#c8c8d0"
+                : "#8a6a3a";
         return (
           <mesh key={pr.id} position={[pr.x / SCALE, gy, pr.y / SCALE]}>
             <sphereGeometry args={[pr.kind === "stink_bolt" ? 0.18 : 0.12, 8, 8]} />
@@ -219,7 +215,9 @@ function WorldScene({
 
   useFrame(() => {
     const s = stateRef.current;
-    const sig = `${s.worldId}:${s.interiorId}:${s.entities.length}:${s.goddard ? 1 : 0}:${s.inVehicleId}:${s.quest.mudlingsKilled}:${s.projectiles.length}:${s.explosions.length}`;
+    const party = s.entities.filter((e) => e.kind === "party" || e.kind === "familiar").length;
+    const hostiles = s.entities.filter((e) => !e.dead && (e.kind === "mudling" || e.kind === "seriousness")).length;
+    const sig = `${s.worldId}:${s.interiorId}:${s.entities.length}:${hostiles}:${party}:${s.goddard ? 1 : 0}:${s.inVehicleId}:${s.quest.mudlingsKilled}:${s.quest.seriousnessKilled}:${s.projectiles.length}:${s.explosions.length}`;
     if (sig !== lastSig.current) {
       lastSig.current = sig;
       setTick((t) => t + 1);
@@ -307,6 +305,7 @@ function WorldScene({
       />
 
       {state.entities.map((e) => {
+        if (e.dead) return null;
         if (e.kind === "plank") {
           return (
             <group key={e.id}>
@@ -315,12 +314,25 @@ function WorldScene({
             </group>
           );
         }
-        if (e.kind === "mudling" || e.kind === "npc") {
+        if (
+          e.kind === "mudling" ||
+          e.kind === "npc" ||
+          e.kind === "seriousness" ||
+          e.kind === "party" ||
+          e.kind === "familiar"
+        ) {
           return (
             <group key={e.id}>
               <FrogCharacter entity={e} timeRef={timeRef} stateRef={stateRef} worldId={worldId} />
-              {e.kind === "npc" && (
-                <NameLabel text={e.name} entity={e} worldId={worldId} y={2.3} />
+              {(e.kind === "npc" ||
+                e.kind === "party" ||
+                e.archetype === "crown_boss") && (
+                <NameLabel
+                  text={e.name}
+                  entity={e}
+                  worldId={worldId}
+                  y={e.archetype === "crown_boss" ? 3.2 : 2.3}
+                />
               )}
             </group>
           );
@@ -411,7 +423,6 @@ export function Scene3D({ stateRef, onHud }: Props) {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const s = stateRef.current;
-      // shift+wheel = pitch, else zoom
       if (e.shiftKey) {
         s.camPitch = Math.max(-0.15, Math.min(1.2, s.camPitch + e.deltaY * 0.0015));
         s.camManual = 2.5;
@@ -438,6 +449,8 @@ export function Scene3D({ stateRef, onHud }: Props) {
 
     const onDown = (e: PointerEvent) => {
       const state = stateRef.current;
+      // Title / dead / dialogue handled by overlay TAP buttons (pointer-events on UI)
+      // Still support canvas tap as backup when overlay doesn't capture
       if (state.phase === "title") {
         startGame(state);
         onHud();
@@ -461,7 +474,6 @@ export function Scene3D({ stateRef, onHud }: Props) {
 
       lastPtr.current = { x: e.clientX, y: e.clientY };
 
-      // Right button or Alt+left or middle = orbit camera
       const orbit =
         e.button === 2 || e.button === 1 || e.altKey || e.ctrlKey || e.metaKey;
       if (orbit) {
@@ -481,7 +493,6 @@ export function Scene3D({ stateRef, onHud }: Props) {
         const dx = e.clientX - lastPtr.current.x;
         const dy = e.clientY - lastPtr.current.y;
         lastPtr.current = { x: e.clientX, y: e.clientY };
-        // drag right → orbit right (negative orbit matches E)
         state.camOrbit -= dx * 0.008;
         state.camPitch = Math.max(-0.15, Math.min(1.2, state.camPitch + dy * 0.004));
         state.camManual = 3;

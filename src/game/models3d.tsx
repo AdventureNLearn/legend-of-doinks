@@ -20,17 +20,14 @@ function walkPhase(time: number, moving: boolean, speed = 1) {
 export function AwesomeHeadband({ y = 0.92 }: { y?: number }) {
   return (
     <group position={[0, y, 0]}>
-      {/* white fabric wrap — zero glow */}
       <mesh castShadow rotation={[0.12, 0, 0]}>
         <torusGeometry args={[0.3, 0.048, 8, 28]} />
         <meshStandardMaterial color="#f2f0ea" roughness={0.92} metalness={0} />
       </mesh>
-      {/* front panel */}
       <mesh castShadow position={[0, 0.01, 0.3]} rotation={[0.1, 0, 0]}>
         <boxGeometry args={[0.42, 0.095, 0.035]} />
         <meshStandardMaterial color="#f5f3ed" roughness={0.9} metalness={0} />
       </mesh>
-      {/* RTARD letter blocks */}
       {[
         [-0.15, 0.028],
         [-0.075, 0.032],
@@ -43,7 +40,6 @@ export function AwesomeHeadband({ y = 0.92 }: { y?: number }) {
           <meshStandardMaterial color="#1a1a1a" roughness={0.85} />
         </mesh>
       ))}
-      {/* red side ties */}
       <mesh castShadow position={[0.3, -0.08, -0.02]} rotation={[0.2, 0.15, 0.55]}>
         <boxGeometry args={[0.055, 0.32, 0.028]} />
         <meshStandardMaterial color="#c42828" roughness={0.75} />
@@ -64,7 +60,6 @@ export function AwesomeHeadband({ y = 0.92 }: { y?: number }) {
   );
 }
 
-/** Only the King's head peeks over the vehicle when piloting */
 export function PilotHead({
   y = 0.62,
   z = -0.05,
@@ -105,7 +100,6 @@ export function PilotHead({
   );
 }
 
-/** Meme-frog King: big eyes, Awesome Headband, hop animation */
 export function FrogCharacter({
   entity,
   timeRef,
@@ -130,15 +124,19 @@ export function FrogCharacter({
   const mats = useRef<THREE.MeshStandardMaterial[]>([]);
 
   const color = entity.color;
-  const dark = isPlayer ? "#2a8a4a" : entity.kind === "mudling" ? "#4a3020" : "#1a5a30";
+  const dark =
+    isPlayer
+      ? "#2a8a4a"
+      : entity.kind === "mudling" || entity.kind === "seriousness"
+        ? "#4a3020"
+        : "#1a5a30";
   const lip = isPlayer ? "#2a6a3a" : "#3a4a2a";
 
   useFrame(() => {
     if (!group.current) return;
-    // Hide full body while piloting — PilotHead sits on the vehicle
     const piloting =
       !!isPlayer && !!stateRef?.current.inVehicleId && stateRef.current.inVehicleId.length > 0;
-    if (hidden || piloting) {
+    if (hidden || piloting || entity.dead) {
       group.current.visible = false;
       return;
     }
@@ -180,18 +178,28 @@ export function FrogCharacter({
     }
   });
 
-  // Sized to stand next to karts and sit in cockpits
   const scale = (() => {
     if (isPlayer) return 0.65;
-    if (entity.kind === "mudling") return 0.55;
+    if (entity.archetype === "crown_boss") return 1.15;
+    if (entity.kind === "mudling" || entity.kind === "seriousness") return 0.55;
     if (entity.kind === "npc") return 0.62;
-    if (entity.kind === "companion") return 0.55;
+    if (entity.kind === "companion" || entity.kind === "party") return 0.58;
+    if (entity.kind === "familiar") return 0.4;
     return 0.58;
   })();
   let mi = 0;
   const bindMat = (el: THREE.MeshStandardMaterial | null) => {
     if (el) mats.current[mi++] = el;
   };
+
+  const isSerious = entity.kind === "seriousness";
+  const showBand =
+    isPlayer ||
+    entity.companionId === "sir_grip" ||
+    entity.npcId === "sir_grip" ||
+    entity.npcId === "bog_ranger" ||
+    entity.npcId === "arch_stink" ||
+    entity.kind === "party";
 
   return (
     <group ref={group} scale={scale}>
@@ -203,11 +211,19 @@ export function FrogCharacter({
       <group ref={body}>
         <mesh castShadow position={[0, 0.22, 0]}>
           <sphereGeometry args={[0.48, 20, 16]} />
-          <meshStandardMaterial ref={bindMat} color={color} roughness={0.48} metalness={0.04} />
+          <meshStandardMaterial
+            ref={bindMat}
+            color={color}
+            roughness={isSerious ? 0.65 : 0.48}
+            metalness={isSerious ? 0.25 : 0.04}
+          />
         </mesh>
         <mesh position={[0, 0.12, 0.26]}>
           <sphereGeometry args={[0.3, 14, 12]} />
-          <meshStandardMaterial color={isPlayer ? "#c8f5d0" : "#b8d0a8"} roughness={0.7} />
+          <meshStandardMaterial
+            color={isPlayer ? "#c8f5d0" : isSerious ? "#a0a0a8" : "#b8d0a8"}
+            roughness={0.7}
+          />
         </mesh>
         <mesh castShadow position={[0, 0.55, 0.08]}>
           <sphereGeometry args={[0.36, 18, 14]} />
@@ -234,7 +250,61 @@ export function FrogCharacter({
           <meshStandardMaterial color={lip} />
         </mesh>
 
-        {isPlayer && <AwesomeHeadband y={0.92} />}
+        {showBand && <AwesomeHeadband y={0.92} />}
+
+        {/* Sir Grip armor cape + sword */}
+        {(entity.companionId === "sir_grip" || entity.npcId === "sir_grip") && (
+          <>
+            <mesh castShadow position={[0, 0.25, -0.35]} rotation={[0.2, 0, 0]}>
+              <boxGeometry args={[0.55, 0.7, 0.08]} />
+              <meshStandardMaterial color="#c42828" roughness={0.7} />
+            </mesh>
+            <mesh castShadow position={[0.55, 0.45, 0.1]} rotation={[0, 0, -0.4]}>
+              <boxGeometry args={[0.08, 0.7, 0.12]} />
+              <meshStandardMaterial color="#c0c8d0" metalness={0.6} roughness={0.3} />
+            </mesh>
+            <mesh position={[0.55, 0.85, 0.1]}>
+              <boxGeometry args={[0.14, 0.08, 0.18]} />
+              <meshStandardMaterial color="#e8c547" metalness={0.5} />
+            </mesh>
+          </>
+        )}
+
+        {/* Bog Ranger cloak */}
+        {(entity.companionId === "bog_ranger" || entity.npcId === "bog_ranger") && (
+          <mesh castShadow position={[0, 0.2, -0.3]} rotation={[0.25, 0, 0]}>
+            <boxGeometry args={[0.7, 0.75, 0.1]} />
+            <meshStandardMaterial color="#4a3020" roughness={0.9} />
+          </mesh>
+        )}
+
+        {/* Arch-Stink hat */}
+        {(entity.companionId === "arch_stink" || entity.npcId === "arch_stink") && (
+          <mesh castShadow position={[0, 1.15, 0]}>
+            <coneGeometry args={[0.22, 0.55, 8]} />
+            <meshStandardMaterial color="#2a6a3a" roughness={0.7} />
+          </mesh>
+        )}
+
+        {/* Crown boss dark crown */}
+        {entity.archetype === "crown_boss" && (
+          <group position={[0, 1.05, 0]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.28, 0.32, 0.18, 8]} />
+              <meshStandardMaterial color="#1a1a20" metalness={0.4} roughness={0.4} />
+            </mesh>
+            {[-0.18, 0, 0.18].map((x, i) => (
+              <mesh key={i} position={[x, 0.18, 0]}>
+                <boxGeometry args={[0.08, 0.22, 0.08]} />
+                <meshStandardMaterial color="#2a2a30" metalness={0.5} />
+              </mesh>
+            ))}
+            <mesh position={[0, 0.32, 0]}>
+              <octahedronGeometry args={[0.08, 0]} />
+              <meshStandardMaterial color="#666" metalness={0.7} emissive="#222" emissiveIntensity={0.3} />
+            </mesh>
+          </group>
+        )}
 
         {entity.npcId === "marshal" && (
           <mesh position={[0, 0.28, 0.48]} rotation={[0.3, 0, 0]}>
@@ -394,7 +464,6 @@ export function PlankModel({
         <sphereGeometry args={[0.035, 6, 6]} />
         <meshStandardMaterial color="#222" />
       </mesh>
-      {/* soft ground shadow — no gold halo */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.48, 0]}>
         <circleGeometry args={[0.22, 12]} />
         <meshBasicMaterial color="#000000" transparent opacity={0.3} />
@@ -436,7 +505,11 @@ export function NameLabel({
   }, [text]);
 
   useFrame(() => {
-    if (!sprite.current) return;
+    if (!sprite.current || entity.dead) {
+      if (sprite.current) sprite.current.visible = false;
+      return;
+    }
+    sprite.current.visible = true;
     const gy = interior ? 0 : heightAt(worldId, entity.x, entity.y);
     const lift = entity.launched ? (entity.launchHeight ?? 0) / SCALE : 0;
     sprite.current.position.set(entity.x / SCALE, gy + y + lift, entity.y / SCALE);

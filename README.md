@@ -6,7 +6,7 @@
 > Dedicated to **Doinks** and the **Grippy Stink** — forever S-Tier.  
 > For the Humble King of RTARDIA — [@DoinksTheFrog](https://x.com/DoinksTheFrog)
 
-3D swamp adventure: explore Rtardia, bash mudlings, pilot modular vehicles, hop crates, and keep the **Awesome Headband** sacred.
+3D swamp adventure: explore Rtardia, bash mudlings, recruit Sir Grip, fight the Crown of Seriousness, pilot modular vehicles, hop crates, and keep the **Awesome Headband** sacred.
 
 ---
 
@@ -17,13 +17,26 @@
 | **WASD** or left **stick** | Move / drive |
 | **Space** or **JMP** | Jump (on foot) |
 | **R** or **ATK** | Attack · vehicle **FIRE** |
-| **F** or **USE** | Talk · enter vehicle · doors |
+| **F** or **USE** | Talk · enter vehicle · doors · shrine skill spend |
 | **Q / E** or **CamL / CamR** | Orbit camera |
-| **TAP** | Start · continue dialogue · rise |
+| **1 / 2 / 3** | Spend skill points (Stink / Grip / Headband) |
+| **TAP START** | Title screen (phone + desktop) |
 
-**Phone:** left virtual stick · right ATK / JMP / USE + Cam. Keyboard stays fully live.
+**Phone:** TAP START on title · left virtual stick · right ATK / JMP / USE + Cam. Keyboard stays fully live.
 
 ---
+
+## Skills & party
+
+- **Class pick** on title: Headband Knight · Bog Tongue · Chill Mystic · Mom's Favorite  
+- **Stink / Grip / Headband** ranks (earn points from kills, Marshal, Simona, Crown)  
+- **Sir Grip** joins after 3 Seriousness kills — talk near the shrine  
+- **Goddard** unlocks on Marshal quest turn-in  
+
+## Boss
+
+**Crown of Seriousness** — Deep Doink Crypt (north throne).  
+Phases: Lecture wave → NPC Drones → slam. Drop: **Grip Core**.
 
 ## Headband (locked)
 
@@ -34,7 +47,7 @@ On foot: full King. In cockpit: pilot head + headband only.
 
 - **Rtardia Swamp** — Kingdom of the Headband King  
 - **Meme Plaza** — rare vibes  
-- **Deep Doink Crypt** — where seriousness goes to die  
+- **Deep Doink Crypt** — Crown of Seriousness  
 - **Stink Cloud Realm** — Do it Stink altitude  
 
 ## Stack

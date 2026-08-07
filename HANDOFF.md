@@ -1,8 +1,8 @@
-# Legend of Doinks — Publish handoff
+# Legend of Doinks — Handoff
 
 **Sign-off:** Do it Stink? | Do it Grip?  
 **Dedication:** Doinks · Grippy Stink · @DoinksTheFrog · King of RTARDIA  
-**Version:** 0.2.0  
+**Version:** 0.3.0  
 **Deploy:** grok.me / Vercel (nitro preset)
 
 ## Locked (do not regress)
@@ -15,14 +15,30 @@
 | Pilot | Body hidden · head + headband only |
 | Vehicles | Mud Kart / Lily Barge / Stink Bike · modular mods |
 | Worlds | Rtardia · Plaza · Crypt · Cloud |
+| Phone | TAP START · MobilePad stick · ATK/JMP/USE/Cam |
+
+## Live in 0.3.0
+
+- **TAP START** fixed (real button + class pick on title)
+- **MobilePad** wired for play (stick + ATK/JMP/USE + CamL/R)
+- **Skills** Stink / Grip / Headband ranks + class pick + spend (1/2/3 or shrine F)
+- **Enemy archetypes** mudling family + seriousness faction (clerks, knights, drones…)
+- **Sir Grip** recruit after 3 seriousness kills (FOR RTARDIA)
+- **Party follow AI** + assist attacks
+- **Crown of Seriousness** boss in Crypt (3 phases + Grip Core drop)
+- **Status chips** Bald · Onion · Serious · Telepathy
+- **Simona Chill / Old Man Hop / Bog Ranger / Arch-Stink** NPCs
 
 ## Publish checks
 
-- [x] `npm run typecheck`
-- [x] `npm run build` (Vercel/nitro)
-- [x] Live preview on 8080
-- [x] Browser smoke: title → play → vehicle → drive
+- [ ] `npm run typecheck`
+- [ ] `npm run build` (Vercel/nitro)
+- [ ] Live preview on 8080
+- [ ] Browser smoke: TAP START → play → vehicle → drive
+- [ ] Phone: TAP START works without keyboard
 
-## Next (post-publish)
+## Next
 
-Party follow · Crown boss · skill UI · familiars · sprite art pass
+Bog Ranger / Arch-Stink full recruit · familiars (Trashcoon/Hopbun) · sprite art pass · cinematic YEET cam
+
+**Do it Stink? | Do it Grip?**

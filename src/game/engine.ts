@@ -1,6 +1,7 @@
 import {
   createGoddard,
   createInitialState,
+  createPartyMember,
   dialogueFor,
   isOnRoad,
   isWalkableWorld,
@@ -11,15 +12,17 @@ import {
 } from "./worlds";
 import type {
   Building,
+  CompanionId,
   DialogueLine,
   Entity,
   Explosion,
   GameState,
   PropSpec,
+  SkillPillar,
   VehicleModId,
   WorldId,
 } from "./types";
-import { forwardFromYaw, propIsSolid, propObstacleHeight } from "./types";
+import { forwardFromYaw, isHostile, propIsSolid, propObstacleHeight } from "./types";
 
 export { WORLD_SIZE, sampleHeight, sampleWater, isOnRoad };
 
@@ -44,6 +47,28 @@ function pushFloat(state: GameState, x: number, y: number, text: string, color: 
 function uid(state: GameState, prefix: string) {
   state.nextId += 1;
   return `${prefix}-${state.nextId}`;
+}
+
+function yeetThreshold(state: GameState) {
+  // Stink rank 4+ → YEET at 70% HP removed
+  return state.skills.stink >= 4 ? 0.7 : 0.8;
+}
+
+function playerDamageMul(state: GameState) {
+  // Tongue Slap rank 1+: +15% per rank beyond 0, capped
+  return 1 + Math.min(0.6, state.skills.stink * 0.12);
+}
+
+function damageTakenMul(state: GameState) {
+  // Headband Guard: -10% at grip 1, more at higher
+  let m = 1 - Math.min(0.35, state.skills.grip * 0.08);
+  if (state.statuses.serious > 0) m *= 1.05;
+  return m;
+}
+
+function jumpVelocity(state: GameState) {
+  // Hop Master at grip 2+
+  return JUMP_VELOCITY * (state.skills.grip >= 2 ? 1.18 : 1) * (state.statuses.onion > 0 ? 0.9 : 1);
 }
 
 function propRadius(p: PropSpec): number {
@@ -154,6 +179,72 @@ function launchEnemy(state: GameState, target: Entity, from: { x: number; y: num
   state.shake = Math.min(16, state.shake + 7);
 }
 
+function onHostileKill(state: GameState, target: Entity) {
+  if (target.kind === "mudling") {
+    state.quest.mudlingsKilled += 1;
+    pushFloat(state, target.x, target.y - 30, "LOL", "#7dffb0");
+    spawnExplosion(state, target.x, target.y, 36, "#7dffb0");
+    state.message = `Mudlings bashed: ${state.quest.mudlingsKilled}/${state.quest.mudlingsRequired}`;
+    state.messageTimer = 2.2;
+    if (state.quest.mudlingsKilled === state.quest.mudlingsRequired) {
+      state.message = "King's quota met — report to Marshal Ribbit!";
+      state.messageTimer = 3.5;
+    }
+    if (state.skills.stink >= 5) {
+      spawnExplosion(state, target.x, target.y, 48, "#a0ff60");
+    }
+  }
+  if (target.kind === "seriousness") {
+    state.quest.seriousnessKilled += 1;
+    pushFloat(state, target.x, target.y - 30, "UNSERIOUS", "#e8c547");
+    spawnExplosion(state, target.x, target.y, 40, "#8888aa");
+    if (state.quest.seriousnessKilled >= 3 && !state.quest.rtardiaKnights) {
+      state.quest.rtardiaKnights = true;
+      state.message = "FOR RTARDIA unlocked — talk to Sir Grip near the shrine!";
+      state.messageTimer = 4;
+    }
+    if (target.archetype === "crown_boss" && !state.quest.crownDefeated) {
+      state.quest.crownDefeated = true;
+      state.skills.skillPoints += 2;
+      state.skills.grip = Math.min(5, state.skills.grip + 1);
+      if (!state.inventory.includes("Grip Core")) state.inventory.push("Grip Core");
+      pushFloat(state, target.x, target.y - 50, "GRIP CORE", "#e8c547");
+      state.message = "Crown cracked! Grip Core + skill points — Forever S-Tier.";
+      state.messageTimer = 5;
+      state.shake = 16;
+    }
+    // Bald / onion status from certain kills
+    if (target.archetype === "bald_mud" || target.archetype === "auditor") {
+      // defeating them doesn't apply bald — hitting does
+    }
+  }
+  // skill scrap chance
+  if (Math.random() < 0.12) {
+    state.skills.skillPoints += 1;
+    pushFloat(state, target.x, target.y - 40, "+1 Skill", "#7dffb0");
+  }
+}
+
+function applyStatusFromHit(state: GameState, target: Entity, attacker: Entity) {
+  if (target.kind !== "player") return;
+  if (attacker.archetype === "bald_mud" || attacker.archetype === "auditor") {
+    state.statuses.bald = Math.max(state.statuses.bald, 12);
+    pushFloat(state, target.x, target.y - 18, "Bald.", "#c8c0d0");
+  }
+  if (attacker.archetype === "onion_mud") {
+    state.statuses.onion = Math.max(state.statuses.onion, 4);
+    pushFloat(state, target.x, target.y - 18, "Onion", "#a07030");
+  }
+  if (attacker.archetype === "clerk" || attacker.archetype === "npc_drone") {
+    state.statuses.serious = Math.max(state.statuses.serious, 5);
+    pushFloat(state, target.x, target.y - 18, "Serious", "#888");
+  }
+  if (attacker.archetype === "alien_ping") {
+    state.statuses.telepathy = Math.max(state.statuses.telepathy, 2);
+    pushFloat(state, target.x, target.y - 18, "Ping", "#60e0a0");
+  }
+}
+
 function damageEntity(
   state: GameState,
   target: Entity,
@@ -162,10 +253,24 @@ function damageEntity(
   opts?: { source?: "melee" | "vehicle" | "projectile" | "impact" | "explosion" },
 ) {
   if (target.dead || target.kind === "npc" || target.kind === "plank") return;
-  if (target.kind === "companion" && opts?.source !== "impact") return;
+  if (
+    (target.kind === "companion" || target.kind === "party" || target.kind === "familiar") &&
+    opts?.source !== "impact"
+  )
+    return;
+
+  let dmg = amount;
+  if (target.kind === "player") {
+    dmg *= damageTakenMul(state);
+  } else if (isHostile(target)) {
+    dmg *= playerDamageMul(state);
+    if (state.skills.grip >= 3 && state.party.active.length) {
+      dmg *= 1.1; // Party Link
+    }
+  }
 
   const before = target.hp;
-  target.hp -= amount;
+  target.hp -= dmg;
   target.flash = 0.14;
   const n = normalize(target.x - from.x, target.y - from.y);
   const knockPower =
@@ -175,21 +280,22 @@ function damageEntity(
     target.vy += n.y * knockPower;
     target.knock = opts?.source === "vehicle" ? 0.35 : 0.18;
   }
-  pushFloat(state, target.x, target.y - 20, `-${Math.round(amount)}`, "#ff8888");
+  pushFloat(state, target.x, target.y - 20, `-${Math.round(dmg)}`, "#ff8888");
   state.shake = Math.min(14, state.shake + (opts?.source === "explosion" ? 8 : 4));
 
   const removedFrac = 1 - target.hp / target.maxHp;
   if (
-    target.kind === "mudling" &&
+    isHostile(target) &&
     !target.dead &&
     target.hp > 0 &&
-    removedFrac >= 0.8 &&
+    removedFrac >= yeetThreshold(state) &&
     !target.launched &&
-    opts?.source !== "impact"
+    opts?.source !== "impact" &&
+    target.archetype !== "crown_boss"
   ) {
     launchEnemy(state, target, from);
   } else if (
-    target.kind === "mudling" &&
+    isHostile(target) &&
     !target.dead &&
     target.hp > 0 &&
     before - target.hp >= target.maxHp * 0.35 &&
@@ -203,17 +309,7 @@ function damageEntity(
     target.dead = true;
     target.hp = 0;
     target.launched = false;
-    if (target.kind === "mudling") {
-      state.quest.mudlingsKilled += 1;
-      pushFloat(state, target.x, target.y - 30, "LOL", "#7dffb0");
-      spawnExplosion(state, target.x, target.y, 36, "#7dffb0");
-      state.message = `Mudlings bashed: ${state.quest.mudlingsKilled}/${state.quest.mudlingsRequired}`;
-      state.messageTimer = 2.2;
-      if (state.quest.mudlingsKilled === state.quest.mudlingsRequired) {
-        state.message = "King's quota met — report to Marshal Ribbit!";
-        state.messageTimer = 3.5;
-      }
-    }
+    if (isHostile(target)) onHostileKill(state, target);
     if (target.kind === "player") {
       state.phase = "dead";
       state.message = "The King is down. Seriousness laughs. Retry.";
@@ -228,11 +324,12 @@ function playerAttack(state: GameState) {
   }
   const p = state.player;
   if (p.attackCd > 0 || p.dead) return;
-  p.attackCd = 0.32;
+  // Serious status slows attack CD recovery via higher base CD
+  p.attackCd = state.statuses.serious > 0 ? 0.4 : 0.32;
   const range = 50;
   let hit = false;
   for (const e of state.entities) {
-    if (e.kind !== "mudling" || e.dead) continue;
+    if (!isHostile(e)) continue;
     if (dist(p, e) <= range + e.radius) {
       damageEntity(state, e, p.damage, p, { source: "melee" });
       hit = true;
@@ -251,6 +348,21 @@ function playerAttack(state: GameState) {
     fromPlayer: true,
     kind: "tongue",
   });
+  // Stink bolt at stink rank 2+
+  if (state.skills.stink >= 2) {
+    state.projectiles.push({
+      id: uid(state, "stink"),
+      x: p.x + dir.x * 24,
+      y: p.y + dir.y * 24,
+      vx: dir.x * 380,
+      vy: dir.y * 380,
+      life: 0.55,
+      damage: 12 + state.skills.stink * 2,
+      radius: 11,
+      fromPlayer: true,
+      kind: "stink_bolt",
+    });
+  }
   if (!hit) state.shake = Math.max(state.shake, 2);
 }
 
@@ -259,10 +371,14 @@ function tryJump(state: GameState) {
   const p = state.player;
   if (p.dead) return;
   if (p.onGround === false && (p.jumpZ ?? 0) > 2) return;
-  p.jumpVz = JUMP_VELOCITY;
+  p.jumpVz = jumpVelocity(state);
   p.onGround = false;
   p.jumpZ = Math.max(p.jumpZ ?? 0, 1);
   pushFloat(state, p.x, p.y - 10, "hop", "#7dffb0");
+  // hop clears serious stacks a bit
+  if (state.statuses.serious > 0) {
+    state.statuses.serious = Math.max(0, state.statuses.serious - 1.2);
+  }
 }
 
 function stepJump(state: GameState, p: Entity, dt: number) {
@@ -316,6 +432,40 @@ function startDialogue(state: GameState, lines: DialogueLine[]) {
   state.phase = "dialogue";
 }
 
+function joinParty(state: GameState, id: CompanionId) {
+  if (state.party.active.includes(id) || state.party.reserve.includes(id)) return;
+  // max 2 active + familiars separate
+  const isFamiliar = id === "trashcoon" || id === "hopbun";
+  if (!isFamiliar && state.party.active.filter((c) => c !== "trashcoon" && c !== "hopbun").length >= 2) {
+    state.party.reserve.push(id);
+    state.message = `${id} waits in reserve — swap at shrine later`;
+    state.messageTimer = 3;
+    return;
+  }
+  state.party.active.push(id);
+  state.skills.loyalty[id] = state.skills.loyalty[id] ?? 0;
+  // remove recruit NPC, spawn follower
+  state.entities = state.entities.filter((e) => !(e.kind === "npc" && e.companionId === id));
+  state.entities.push(createPartyMember(id, state.player.x + 36, state.player.y + 20));
+  if (id === "sir_grip") {
+    state.quest.sirGripJoined = true;
+    state.quest.rtardiaKnights = true;
+    pushFloat(state, state.player.x, state.player.y - 40, "FOR RTARDIA", "#e8c547");
+  }
+  state.message = `${id === "sir_grip" ? "Sir Grip" : id} joined the adventure!`;
+  state.messageTimer = 3.5;
+}
+
+export function spendSkillPoint(state: GameState, pillar: SkillPillar): boolean {
+  if (state.skills.skillPoints <= 0) return false;
+  if (state.skills[pillar] >= 5) return false;
+  state.skills[pillar] += 1;
+  state.skills.skillPoints -= 1;
+  state.message = `${pillar.toUpperCase()} rank ${state.skills[pillar]}`;
+  state.messageTimer = 2;
+  return true;
+}
+
 export function interact(state: GameState) {
   if (state.phase === "dialogue") {
     state.dialogueIndex += 1;
@@ -329,6 +479,7 @@ export function interact(state: GameState) {
         state.quest.turnedIn = true;
         state.quest.goddardUnlocked = true;
         state.goddard = createGoddard(state.player.x + 40, state.player.y);
+        if (!state.party.active.includes("goddard")) state.party.active.push("goddard");
         for (const m of ["stink_turret", "spike_bumper", "turbo_wheels"] as VehicleModId[]) {
           if (!state.vehicleGarage.includes(m)) state.vehicleGarage.push(m);
         }
@@ -337,9 +488,22 @@ export function interact(state: GameState) {
           if (!v.mods.includes("stink_turret")) v.mods.push("stink_turret");
           if (!v.mods.includes("spike_bumper")) v.mods.push("spike_bumper");
         }
+        state.skills.skillPoints += 1;
         state.phase = "victory";
         state.message = "King's Protocol: Goddard + garage mods unlocked!";
         state.messageTimer = 4;
+      } else if (last?.speaker === "Sir Grip" && !state.quest.sirGripJoined) {
+        if (state.quest.seriousnessKilled >= 3 || state.quest.rtardiaKnights) {
+          joinParty(state, "sir_grip");
+        }
+        state.phase = state.interiorId ? "interior" : "playing";
+      } else if (last?.speaker === "Simona Chill") {
+        state.skills.skillPoints += 1;
+        state.skills.headband = Math.min(5, state.skills.headband + 0);
+        if (!state.inventory.includes("Funyun")) state.inventory.push("Funyun");
+        state.message = "Simona chill vibes — +1 skill point + Funyun";
+        state.messageTimer = 3;
+        state.phase = "playing";
       } else {
         state.phase = state.interiorId ? "interior" : "playing";
       }
@@ -352,6 +516,17 @@ export function interact(state: GameState) {
   if (state.phase !== "playing" && state.phase !== "interior") return;
 
   if (state.interiorId) {
+    // shrine skill spend when inside shrine
+    if (state.interiorLabel.includes("Shrine") && state.skills.skillPoints > 0) {
+      // cycle spend: stink → grip → headband
+      const order: SkillPillar[] = ["stink", "grip", "headband"];
+      for (const p of order) {
+        if (state.skills[p] < 5) {
+          spendSkillPoint(state, p);
+          return;
+        }
+      }
+    }
     if (state.player.y > WORLD_SIZE * 0.72) {
       exitInterior(state);
       return;
@@ -401,7 +576,7 @@ export function interact(state: GameState) {
   if (best) {
     if (best.kind === "plank") state.quest.plankConsulted = true;
     const id = best.kind === "plank" ? "plank" : best.npcId || "plank";
-    startDialogue(state, dialogueFor(id, state.quest));
+    startDialogue(state, dialogueFor(id, state.quest, state.skills));
   }
 }
 
@@ -412,7 +587,6 @@ function enterVehicle(state: GameState, v: Entity) {
   state.player.jumpZ = 0;
   state.player.jumpVz = 0;
   state.player.onGround = true;
-  // reset orbit so chase sits behind the nose (not inverted feel)
   state.camOrbit = 0;
   state.camManual = 0;
   const mods = (v.mods || []).length;
@@ -424,7 +598,6 @@ function exitVehicle(state: GameState) {
   const v = state.vehicles.find((x) => x.id === state.inVehicleId);
   if (v) {
     const f = forwardFromYaw(v.yaw || 0);
-    // hop to the left of the vehicle
     const side = 40;
     const nx = v.x - f.y * side;
     const ny = v.y + f.x * side;
@@ -455,7 +628,9 @@ function enterBuilding(state: GameState, b: Building) {
   state.player.jumpVz = 0;
   state.player.onGround = true;
   state.inVehicleId = null;
-  state.message = `Entered ${b.name} — south / F to exit`;
+  state.message = b.name.includes("Shrine")
+    ? `Entered ${b.name} — F spends skill points · south exits`
+    : `Entered ${b.name} — south / F to exit`;
   state.messageTimer = 2.8;
 }
 
@@ -481,18 +656,15 @@ function hasMod(v: Entity, m: VehicleModId) {
   return (v.mods || []).includes(m);
 }
 
-/** Camera orbit: Q left, E right, or held via camDragging */
 function stepCameraOrbit(state: GameState, dt: number) {
   const keys = state.keys;
   let orbit = 0;
-  // Q = orbit left (counter-clockwise around king), E = orbit right
   if (keys.has("KeyQ") || keys.has("Comma")) orbit += 1;
   if (keys.has("KeyE") || keys.has("Period")) orbit -= 1;
   if (orbit !== 0) {
     state.camOrbit += orbit * 2.2 * dt;
     state.camManual = 2.2;
   }
-  // pitch with R/F is taken — use PageUp/Down and Home/End
   if (keys.has("PageUp") || keys.has("Home")) {
     state.camPitch = Math.min(1.2, state.camPitch + 1.1 * dt);
     state.camManual = 2.2;
@@ -504,10 +676,8 @@ function stepCameraOrbit(state: GameState, dt: number) {
   if (state.camManual > 0) {
     state.camManual = Math.max(0, state.camManual - dt);
   } else if (!state.camDragging) {
-    // soft return to chase (behind vehicle / default on foot)
     state.camOrbit *= 1 - Math.min(0.95, 1.4 * dt);
     if (Math.abs(state.camOrbit) < 0.02) state.camOrbit = 0;
-    // ease pitch toward vehicle-friendly default
     const targetPitch = state.inVehicleId ? 0.15 : 0.05;
     state.camPitch += (targetPitch - state.camPitch) * Math.min(1, 1.2 * dt);
   }
@@ -522,17 +692,18 @@ function stepVehicle(state: GameState, dt: number) {
   if (v.attackCd > 0) v.attackCd -= dt;
 
   const keys = state.keys;
-  // A = left, D = right (when moving forward)
   let steer = 0;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) steer -= 1;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) steer += 1;
+  // telepathy reverses A/D briefly
+  const flip = state.statuses.telepathy > 0 ? -1 : 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) steer -= flip;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) steer += flip;
 
   let throttle = 0;
   if (keys.has("KeyW") || keys.has("ArrowUp")) throttle += 1;
   if (keys.has("KeyS") || keys.has("ArrowDown")) throttle -= 1;
 
   const turbo = hasMod(v, "turbo_wheels") ? 1.25 : 1;
-  const grip = hasMod(v, "grip_tires") ? 1.15 : 1;
+  const grip = (hasMod(v, "grip_tires") ? 1.15 : 1) * (state.skills.grip >= 4 ? 1.08 : 1);
   const maxSp = v.speed * turbo;
   const accel = maxSp * 2.5;
   v.driveSpeed = v.driveSpeed ?? 0;
@@ -544,13 +715,11 @@ function stepVehicle(state: GameState, dt: number) {
 
   const sp = Math.abs(v.driveSpeed);
   const speedFactor = Math.min(1, sp / (maxSp * 0.35 + 1));
-  // reverse gear: flip steer so A still feels left relative to screen/motion
   const reverse = v.driveSpeed >= 0 ? 1 : -1;
   const turnRate =
     (v.vehicleKind === "stinkbike" ? 2.9 : v.vehicleKind === "mudkart" ? 2.25 : 1.65) * grip;
   v.yaw += steer * turnRate * Math.max(0.25, speedFactor) * reverse * dt;
 
-  // Nose matches mesh +Z / game +Y at yaw 0
   const f = forwardFromYaw(v.yaw);
   const nx = v.x + f.x * v.driveSpeed * dt;
   const ny = v.y + f.y * v.driveSpeed * dt;
@@ -585,7 +754,6 @@ function stepVehicle(state: GameState, dt: number) {
 
   state.player.x = v.x;
   state.player.y = v.y;
-  // facing for any foot-code that peeks at it
   state.player.facing = Math.atan2(f.y, f.x);
   state.player.vx = f.x * v.driveSpeed;
   state.player.vy = f.y * v.driveSpeed;
@@ -598,7 +766,7 @@ function stepVehicle(state: GameState, dt: number) {
       (hasMod(v, "spike_bumper") ? 1.45 : 1) *
       (hasMod(v, "crown_plating") ? 1.1 : 1);
     for (const e of state.entities) {
-      if (e.kind !== "mudling" || e.dead || e.launched) continue;
+      if (!isHostile(e) || e.launched) continue;
       if (dist(v, e) < v.radius + e.radius + 4) {
         damageEntity(state, e, ramDmg * dt * 8, v, { source: "vehicle" });
         const n = normalize(e.x - v.x, e.y - v.y);
@@ -620,10 +788,11 @@ function stepOnFoot(state: GameState, dt: number) {
   const keys = state.keys;
   let mx = 0;
   let my = 0;
+  const flip = state.statuses.telepathy > 0 ? -1 : 1;
   if (keys.has("KeyW") || keys.has("ArrowUp")) my -= 1;
   if (keys.has("KeyS") || keys.has("ArrowDown")) my += 1;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= 1;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) mx += 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= flip;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) mx += flip;
 
   if (state.pointer.down && !state.camDragging) {
     const dx = state.pointer.worldX - p.x;
@@ -640,10 +809,12 @@ function stepOnFoot(state: GameState, dt: number) {
   }
   stepJump(state, p, dt);
 
+  const onionSlow = state.statuses.onion > 0 ? 0.85 : 1;
   if (mx !== 0 || my !== 0) {
     const n = normalize(mx, my);
     const sp =
       p.speed *
+      onionSlow *
       (isOnRoad(state.worldId, p.x, p.y) && !state.interiorId ? 1.15 : 1) *
       ((p.jumpZ ?? 0) > 4 ? 1.05 : 1);
     tryMove(state, p, p.x + n.x * sp * dt, p.y + n.y * sp * dt);
@@ -656,7 +827,7 @@ function stepOnFoot(state: GameState, dt: number) {
   }
 
   for (const e of state.entities) {
-    if (e.kind !== "mudling" || e.dead || e.launched) continue;
+    if (!isHostile(e) || e.launched) continue;
     if ((p.jumpZ ?? 0) > 36) continue;
     const d = dist(p, e);
     const min = p.radius + e.radius;
@@ -685,7 +856,7 @@ function stepProjectiles(state: GameState, dt: number) {
 
     if (pr.fromPlayer) {
       for (const e of state.entities) {
-        if (e.kind !== "mudling" || e.dead) continue;
+        if (!isHostile(e)) continue;
         if (dist(pr, e) < pr.radius + e.radius) {
           damageEntity(state, e, pr.damage, pr, { source: "projectile" });
           if (pr.kind === "stink_bolt") {
@@ -752,12 +923,137 @@ function stepLaunched(state: GameState, e: Entity, dt: number) {
     if (e.hp <= 0) {
       e.dead = true;
       e.hp = 0;
-      state.quest.mudlingsKilled += 1;
-      pushFloat(state, e.x, e.y - 36, "LOL", "#7dffb0");
-      state.message = `Mudlings bashed: ${state.quest.mudlingsKilled}/${state.quest.mudlingsRequired}`;
-      state.messageTimer = 2;
+      if (isHostile(e)) onHostileKill(state, e);
     }
   }
+}
+
+function stepCrownBoss(state: GameState, e: Entity, dt: number) {
+  const p = state.player;
+  const d = dist(e, p);
+  const hpFrac = e.hp / e.maxHp;
+  // phases by HP
+  if (hpFrac > 0.66) e.bossPhase = 1;
+  else if (hpFrac > 0.33) e.bossPhase = 2;
+  else e.bossPhase = 3;
+
+  if (d < 320 && d > 30) {
+    const n = normalize(p.x - e.x, p.y - e.y);
+    tryMove(state, e, e.x + n.x * e.speed * dt, e.y + n.y * e.speed * dt);
+    e.facing = Math.atan2(n.y, n.x);
+  }
+
+  if (e.attackCd > 0) return;
+  if (d > 360) return;
+
+  if (e.bossPhase === 1) {
+    // Lecture wave — paper projectiles
+    e.attackCd = 1.1;
+    const n = normalize(p.x - e.x, p.y - e.y);
+    for (let i = -1; i <= 1; i++) {
+      const ang = Math.atan2(n.y, n.x) + i * 0.35;
+      state.projectiles.push({
+        id: uid(state, "lecture"),
+        x: e.x,
+        y: e.y,
+        vx: Math.cos(ang) * 180,
+        vy: Math.sin(ang) * 180,
+        life: 1.4,
+        damage: 8,
+        radius: 12,
+        fromPlayer: false,
+        kind: "lecture",
+      });
+    }
+    pushFloat(state, e.x, e.y - 40, "LECTURE", "#aaa");
+  } else if (e.bossPhase === 2) {
+    e.attackCd = 2.2;
+    // summon drones
+    for (let i = 0; i < 2; i++) {
+      const aliveDrones = state.entities.filter(
+        (x) => x.archetype === "npc_drone" && !x.dead && x.id.startsWith("crown-drone"),
+      ).length;
+      if (aliveDrones >= 4) break;
+      state.entities.push({
+        id: uid(state, "crown-drone"),
+        kind: "seriousness",
+        name: "NPC Drone",
+        x: e.x + (i === 0 ? -50 : 50),
+        y: e.y + 30,
+        vx: 0,
+        vy: 0,
+        hp: 30,
+        maxHp: 30,
+        radius: 11,
+        facing: 0,
+        attackCd: 0.5,
+        flash: 0,
+        dead: false,
+        color: "#7a7a80",
+        speed: 90,
+        damage: 7,
+        knock: 0,
+        solid: true,
+        archetype: "npc_drone",
+        tier: "B",
+      });
+    }
+    pushFloat(state, e.x, e.y - 40, "DRONES", "#888");
+    state.message = "Crown summons NPC Drones — YEET them";
+    state.messageTimer = 2;
+  } else {
+    // slam AOE
+    e.attackCd = 1.8;
+    spawnExplosion(state, e.x, e.y, 90, "#4a4060");
+    if (d < 100 && !state.inVehicleId && (p.jumpZ ?? 0) < 30) {
+      damageEntity(state, p, 22, e, { source: "explosion" });
+      state.statuses.serious = Math.max(state.statuses.serious, 4);
+    }
+    pushFloat(state, e.x, e.y - 50, "Closed? Like sown shut?", "#e8c547");
+    state.shake = Math.min(16, state.shake + 10);
+  }
+}
+
+function stepPartyFollow(state: GameState, dt: number) {
+  for (const e of state.entities) {
+    if (e.kind !== "party" && e.kind !== "familiar") continue;
+    if (e.dead) continue;
+    if (e.flash > 0) e.flash -= dt;
+    if (e.attackCd > 0) e.attackCd -= dt;
+
+    const p = state.player;
+    const d = dist(e, p);
+    const followDist = e.kind === "familiar" ? 28 : 48;
+    if (d > followDist) {
+      const n = normalize(p.x - e.x, p.y - e.y);
+      tryMove(state, e, e.x + n.x * e.speed * dt, e.y + n.y * e.speed * dt);
+      e.facing = Math.atan2(n.y, n.x);
+      e.vx = n.x * e.speed;
+      e.vy = n.y * e.speed;
+    } else {
+      e.vx *= 0.8;
+      e.vy *= 0.8;
+    }
+
+    // assist attack
+    const prey = nearestHostile(state, e);
+    if (prey && dist(e, prey) < 48 && e.attackCd <= 0) {
+      e.attackCd = e.companionId === "sir_grip" ? 0.55 : 0.7;
+      const dmg = e.damage * (state.skills.grip >= 3 ? 1.1 : 1);
+      damageEntity(state, prey, dmg, e, { source: "melee" });
+      if (e.companionId === "sir_grip" && Math.random() < 0.15) {
+        pushFloat(state, e.x, e.y - 30, "FOR RTARDIA", "#e8c547");
+      }
+    }
+  }
+}
+
+function stepStatuses(state: GameState, dt: number) {
+  const s = state.statuses;
+  if (s.bald > 0) s.bald = Math.max(0, s.bald - dt);
+  if (s.onion > 0) s.onion = Math.max(0, s.onion - dt);
+  if (s.serious > 0) s.serious = Math.max(0, s.serious - dt);
+  if (s.telepathy > 0) s.telepathy = Math.max(0, s.telepathy - dt);
 }
 
 export function step(state: GameState, dt: number) {
@@ -775,6 +1071,8 @@ export function step(state: GameState, dt: number) {
   if (state.messageTimer > 0) state.messageTimer -= dt;
   if (state.player.attackCd > 0) state.player.attackCd -= dt;
   if (state.player.flash > 0) state.player.flash -= dt;
+
+  stepStatuses(state, dt);
 
   const keys = state.keys;
   if (keys.has("BracketLeft") || keys.has("Minus") || keys.has("NumpadSubtract")) {
@@ -813,7 +1111,14 @@ export function step(state: GameState, dt: number) {
       continue;
     }
 
-    if (e.kind !== "mudling" || e.dead || state.interiorId) continue;
+    if (e.kind === "party" || e.kind === "familiar") continue;
+    if (!isHostile(e) || e.dead || state.interiorId) continue;
+
+    if (e.archetype === "crown_boss") {
+      stepCrownBoss(state, e, dt);
+      continue;
+    }
+
     const p = state.player;
     const d = dist(e, p);
     if (d < 280 && d > 20) {
@@ -831,25 +1136,35 @@ export function step(state: GameState, dt: number) {
     ) {
       e.attackCd = 0.95;
       damageEntity(state, p, e.damage, e, { source: "melee" });
+      applyStatusFromHit(state, p, e);
       state.hpFlash = 0.2;
     }
+    // ranged spit / paper
     if (d < 180 && d > 50 && e.attackCd <= 0 && Math.random() < 0.004) {
       e.attackCd = 1.4;
       const n = normalize(p.x - e.x, p.y - e.y);
+      const kind =
+        e.archetype === "clerk" || e.archetype === "auditor"
+          ? "paper"
+          : e.archetype === "mud_mage"
+            ? "stink_bolt"
+            : "mud_spit";
       state.projectiles.push({
         id: uid(state, "spit"),
         x: e.x,
         y: e.y,
-        vx: n.x * 200,
-        vy: n.y * 200,
+        vx: n.x * (kind === "stink_bolt" ? 240 : 200),
+        vy: n.y * (kind === "stink_bolt" ? 240 : 200),
         life: 1.1,
-        damage: 6,
+        damage: kind === "paper" ? 7 : 6,
         radius: 10,
         fromPlayer: false,
-        kind: "mud_spit",
+        kind: kind === "stink_bolt" ? "mud_spit" : kind === "paper" ? "paper" : "mud_spit",
       });
     }
   }
+
+  stepPartyFollow(state, dt);
 
   if (state.goddard && !state.goddard.dead && state.quest.goddardUnlocked) {
     const g = state.goddard;
@@ -860,7 +1175,7 @@ export function step(state: GameState, dt: number) {
       tryMove(state, g, g.x + n.x * g.speed * dt, g.y + n.y * g.speed * dt);
       g.facing = Math.atan2(n.y, n.x);
     }
-    const prey = nearestMudling(state, g);
+    const prey = nearestHostile(state, g);
     if (prey && dist(g, prey) < 42 && (g.attackCd ?? 0) <= 0) {
       g.attackCd = 0.5;
       damageEntity(state, prey, g.damage, g, { source: "melee" });
@@ -883,11 +1198,11 @@ export function step(state: GameState, dt: number) {
   if (state.hpFlash > 0) state.hpFlash -= dt;
 }
 
-function nearestMudling(state: GameState, from: { x: number; y: number }): Entity | null {
+function nearestHostile(state: GameState, from: { x: number; y: number }): Entity | null {
   let best: Entity | null = null;
   let bestD = Infinity;
   for (const e of state.entities) {
-    if (e.kind !== "mudling" || e.dead) continue;
+    if (!isHostile(e)) continue;
     const d = dist(from, e);
     if (d < bestD) {
       bestD = d;
@@ -898,11 +1213,23 @@ function nearestMudling(state: GameState, from: { x: number; y: number }): Entit
 }
 
 export function startGame(state: GameState) {
+  // apply class pick from title
+  const cls = state.pendingClass;
+  if (cls === "knight") {
+    state.skills.grip = Math.max(state.skills.grip, 2);
+  } else if (cls === "tongue") {
+    state.skills.stink = Math.max(state.skills.stink, 2);
+  } else if (cls === "mystic") {
+    state.skills.headband = Math.max(state.skills.headband, 2);
+  } else if (cls === "moms_favorite") {
+    state.skills.headband = Math.max(state.skills.headband, 2);
+  }
+  state.skills.classId = cls;
   state.phase = "playing";
   state.camOrbit = 0;
   state.camPitch = 0.05;
   state.message =
-    "W forward · A/D steer · Q/E or right-drag rotate cam · Space jump · R bash · F vehicle";
+    "W forward · A/D steer · Q/E cam · Space jump · R bash · F talk/vehicle · Tap works";
   state.messageTimer = 5;
 }
 

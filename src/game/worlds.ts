@@ -1,5 +1,7 @@
 import type {
   Building,
+  CompanionId,
+  EnemyArchetype,
   Entity,
   GameState,
   Portal,
@@ -8,6 +10,7 @@ import type {
   VehicleModId,
   WorldId,
 } from "./types";
+import { defaultSkills } from "./types";
 
 /**
  * Play surface = 80×80 cells.
@@ -128,6 +131,10 @@ function makeEntity(
         | "jumpZ"
         | "jumpVz"
         | "onGround"
+        | "archetype"
+        | "companionId"
+        | "bossPhase"
+        | "tier"
       >
     >,
 ): Entity {
@@ -149,9 +156,84 @@ function makeEntity(
     jumpZ: 0,
     jumpVz: 0,
     onGround: true,
-    solid: partial.kind === "mudling" || partial.kind === "vehicle",
+    solid: partial.kind === "mudling" || partial.kind === "vehicle" || partial.kind === "seriousness",
     ...partial,
   };
+}
+
+type EnemySpec = {
+  id: string;
+  archetype: EnemyArchetype;
+  x: number;
+  y: number;
+};
+
+const ARCH: Record<
+  EnemyArchetype,
+  { name: string; kind: Entity["kind"]; hp: number; color: string; speed: number; damage: number; tier: Entity["tier"] }
+> = {
+  mudling: { name: "Mudling", kind: "mudling", hp: 40, color: "#6b4a2a", speed: 70, damage: 8, tier: "D" },
+  mud_tourist: { name: "Mudling Tourist", kind: "mudling", hp: 34, color: "#7a5a3a", speed: 80, damage: 7, tier: "D" },
+  grave_mud: { name: "Grave Mudling", kind: "mudling", hp: 52, color: "#4a3a50", speed: 85, damage: 10, tier: "C" },
+  mud_knight: { name: "Mudling Knight", kind: "mudling", hp: 70, color: "#5a4a3a", speed: 55, damage: 12, tier: "B" },
+  mud_mage: { name: "Mudling Mystic", kind: "mudling", hp: 42, color: "#6a3a70", speed: 60, damage: 9, tier: "B" },
+  mud_kinglet: { name: "Mudling Kinglet", kind: "mudling", hp: 90, color: "#8a5030", speed: 50, damage: 14, tier: "A" },
+  onion_mud: { name: "Funyun Mudling", kind: "mudling", hp: 48, color: "#a07030", speed: 75, damage: 9, tier: "B" },
+  bald_mud: { name: "Bald Mudling", kind: "mudling", hp: 58, color: "#4a3a50", speed: 70, damage: 11, tier: "A" },
+  clerk: { name: "Serious Clerk", kind: "seriousness", hp: 45, color: "#6a6a72", speed: 40, damage: 9, tier: "C" },
+  auditor: { name: "Bald Auditor", kind: "seriousness", hp: 55, color: "#5a5a68", speed: 48, damage: 10, tier: "B" },
+  npc_drone: { name: "NPC Drone", kind: "seriousness", hp: 38, color: "#7a7a80", speed: 90, damage: 8, tier: "B" },
+  growth_pain: { name: "Growth Pain", kind: "seriousness", hp: 65, color: "#8844aa", speed: 55, damage: 12, tier: "A" },
+  seriousness_knight: {
+    name: "Knight of Seriousness",
+    kind: "seriousness",
+    hp: 95,
+    color: "#4a5060",
+    speed: 48,
+    damage: 14,
+    tier: "A",
+  },
+  crown_boss: {
+    name: "Crown of Seriousness",
+    kind: "seriousness",
+    hp: 280,
+    color: "#2a2a30",
+    speed: 42,
+    damage: 16,
+    tier: "S",
+  },
+  slate_specter: { name: "Slate Specter", kind: "seriousness", hp: 50, color: "#9aa0b0", speed: 70, damage: 10, tier: "B" },
+  alien_ping: { name: "Alien Ping", kind: "seriousness", hp: 60, color: "#60e0a0", speed: 65, damage: 11, tier: "A" },
+  stink_cloud_wraith: {
+    name: "Stink Cloud Wraith",
+    kind: "mudling",
+    hp: 55,
+    color: "#5a8aaa",
+    speed: 95,
+    damage: 10,
+    tier: "A",
+  },
+};
+
+function spawnEnemy(spec: EnemySpec): Entity {
+  const a = ARCH[spec.archetype];
+  return makeEntity({
+    id: spec.id,
+    kind: a.kind,
+    name: a.name,
+    x: spec.x,
+    y: spec.y,
+    hp: a.hp,
+    maxHp: a.hp,
+    radius: spec.archetype === "crown_boss" ? 22 : 11,
+    color: a.color,
+    speed: a.speed,
+    damage: a.damage,
+    solid: true,
+    archetype: spec.archetype,
+    tier: a.tier,
+    bossPhase: spec.archetype === "crown_boss" ? 1 : undefined,
+  });
 }
 
 export function createPlayer(): Entity {
@@ -185,6 +267,38 @@ export function createGoddard(x: number, y: number): Entity {
     speed: 175,
     damage: 12,
     solid: false,
+    companionId: "goddard",
+  });
+}
+
+export function createPartyMember(id: CompanionId, x: number, y: number): Entity {
+  const specs: Record<
+    CompanionId,
+    { name: string; color: string; kind: Entity["kind"]; damage: number; speed: number }
+  > = {
+    goddard: { name: "Goddard", color: "#8aa0b8", kind: "companion", damage: 12, speed: 175 },
+    plank: { name: "Plank", color: "#d4b06a", kind: "plank", damage: 0, speed: 0 },
+    sir_grip: { name: "Sir Grip", color: "#c0c8d8", kind: "party", damage: 16, speed: 140 },
+    bog_ranger: { name: "Bog Ranger", color: "#6a5030", kind: "party", damage: 14, speed: 155 },
+    arch_stink: { name: "Arch-Stink", color: "#4a8a50", kind: "party", damage: 13, speed: 130 },
+    trashcoon: { name: "Trashcoon", color: "#8a7a6a", kind: "familiar", damage: 6, speed: 180 },
+    hopbun: { name: "Hopbun", color: "#e8d0c0", kind: "familiar", damage: 4, speed: 190 },
+  };
+  const s = specs[id];
+  return makeEntity({
+    id: `party-${id}`,
+    kind: s.kind,
+    name: s.name,
+    x,
+    y,
+    hp: 90,
+    maxHp: 90,
+    radius: id === "trashcoon" || id === "hopbun" ? 9 : 12,
+    color: s.color,
+    speed: s.speed,
+    damage: s.damage,
+    solid: false,
+    companionId: id,
   });
 }
 
@@ -306,30 +420,54 @@ function worldContent(worldId: WorldId): {
         npcId: "ferry",
         solid: false,
       }),
+      // Sir Grip waits near shrine for FOR RTARDIA recruit
+      makeEntity({
+        id: "sir_grip_npc",
+        kind: "npc",
+        name: "Sir Grip",
+        x: WORLD_SIZE * 0.52,
+        y: WORLD_SIZE * 0.26,
+        hp: 80,
+        maxHp: 80,
+        radius: 13,
+        color: "#c0c8d8",
+        speed: 0,
+        damage: 0,
+        npcId: "sir_grip",
+        companionId: "sir_grip",
+        solid: false,
+      }),
+      // Bog Ranger at west-north forest gate
+      makeEntity({
+        id: "bog_ranger_npc",
+        kind: "npc",
+        name: "Bog Ranger",
+        x: WORLD_SIZE * 0.16,
+        y: WORLD_SIZE * 0.22,
+        hp: 60,
+        maxHp: 60,
+        radius: 12,
+        color: "#6a5030",
+        speed: 0,
+        damage: 0,
+        npcId: "bog_ranger",
+        companionId: "bog_ranger",
+        solid: false,
+      }),
     );
 
-    // denser mudlings across 80×80 — keep spawn pocket clear
+    // Spawn table: mudlings + onion + knight + clerks
     for (let i = 0; i < 18; i++) {
       const x = WORLD_SIZE * (0.12 + hash(i, 30) * 0.76);
       const y = WORLD_SIZE * (0.14 + hash(i, 31) * 0.72);
-      // skip near player spawn so kart entry isn't a brawl
       if (Math.hypot(x - WORLD_SIZE * 0.5, y - WORLD_SIZE * 0.55) < WORLD_SIZE * 0.08) continue;
-      entities.push(
-        makeEntity({
-          id: `mud-${i}`,
-          kind: "mudling",
-          name: i % 5 === 0 ? "Funyun Mudling" : "Mudling",
-          x,
-          y,
-          hp: i % 4 === 0 ? 52 : 40,
-          maxHp: i % 4 === 0 ? 52 : 40,
-          radius: 11,
-          color: i % 5 === 0 ? "#a07030" : "#6b4a2a",
-          speed: 65 + (i % 4) * 12,
-          damage: 8,
-          solid: true,
-        }),
-      );
+      const roll = hash(i, 32);
+      let arch: EnemyArchetype = "mudling";
+      if (roll < 0.1) arch = "onion_mud";
+      else if (roll < 0.15) arch = "mud_knight";
+      else if (roll < 0.2) arch = "clerk";
+      else if (roll < 0.4) arch = "mudling";
+      entities.push(spawnEnemy({ id: `mud-${i}`, archetype: arch, x, y }));
     }
 
     vehicles.push(
@@ -388,7 +526,7 @@ function worldContent(worldId: WorldId): {
         x: WORLD_SIZE * 0.88,
         y: WORLD_SIZE * 0.55,
         radius: 36,
-        label: "Gate → Meme Plaza",
+        label: "Gate → Plaza",
         targetWorld: "plaza",
         targetX: WORLD_SIZE * 0.2,
         targetY: WORLD_SIZE * 0.5,
@@ -397,8 +535,8 @@ function worldContent(worldId: WorldId): {
         id: "to_crypt",
         x: WORLD_SIZE * 0.48,
         y: WORLD_SIZE * 0.18,
-        radius: 32,
-        label: "Crypt Mouth",
+        radius: 34,
+        label: "Crypt Stairs",
         targetWorld: "crypt",
         targetX: WORLD_SIZE * 0.5,
         targetY: WORLD_SIZE * 0.8,
@@ -421,12 +559,12 @@ function worldContent(worldId: WorldId): {
       { kind: "crate", x: WORLD_SIZE * 0.5 + 100, y: WORLD_SIZE * 0.55 + 55, s: 0.75, solid: true },
       { kind: "fence", x: WORLD_SIZE * 0.5 - 80, y: WORLD_SIZE * 0.55 + 70, s: 1, solid: true },
     );
-
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 220; i++) {
       const x = 80 + hash(i, 1) * (WORLD_SIZE - 160);
       const y = 80 + hash(i, 2) * (WORLD_SIZE - 160);
+      if (Math.hypot(x - WORLD_SIZE * 0.5, y - WORLD_SIZE * 0.55) < 120) continue;
       if (waterMask(x, y) > 0.5) {
-        props.push({ kind: "lily", x, y, s: 0.7 + hash(i, 3) * 0.5, solid: false });
+        if (i % 4 === 0) props.push({ kind: "lily", x, y, s: 0.8 + hash(i, 3) * 0.5, solid: false });
         continue;
       }
       if (roadMask(x, y) > 0.5) {
@@ -468,6 +606,36 @@ function worldContent(worldId: WorldId): {
         solid: false,
       }),
       makeEntity({
+        id: "simona",
+        kind: "npc",
+        name: "Simona Chill",
+        x: WORLD_SIZE * 0.58,
+        y: WORLD_SIZE * 0.48,
+        hp: 40,
+        maxHp: 40,
+        radius: 12,
+        color: "#e8a0c0",
+        speed: 0,
+        damage: 0,
+        npcId: "simona",
+        solid: false,
+      }),
+      makeEntity({
+        id: "hop",
+        kind: "npc",
+        name: "Old Man Hop",
+        x: WORLD_SIZE * 0.38,
+        y: WORLD_SIZE * 0.55,
+        hp: 40,
+        maxHp: 40,
+        radius: 12,
+        color: "#c8b080",
+        speed: 0,
+        damage: 0,
+        npcId: "hop",
+        solid: false,
+      }),
+      makeEntity({
         id: "plank_p",
         kind: "plank",
         name: "Plank",
@@ -482,21 +650,19 @@ function worldContent(worldId: WorldId): {
         solid: false,
       }),
     );
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
+      const roll = hash(i, 40);
+      let arch: EnemyArchetype = "mud_tourist";
+      if (roll < 0.25) arch = "npc_drone";
+      else if (roll < 0.45) arch = "mud_mage";
+      else if (roll < 0.55) arch = "auditor";
+      else if (roll < 0.6) arch = "growth_pain";
       entities.push(
-        makeEntity({
+        spawnEnemy({
           id: `plaza-mud-${i}`,
-          kind: "mudling",
-          name: "Mudling Tourist",
+          archetype: arch,
           x: WORLD_SIZE * (0.2 + (i % 4) * 0.18),
-          y: WORLD_SIZE * (0.3 + Math.floor(i / 4) * 0.25),
-          hp: 34,
-          maxHp: 34,
-          radius: 11,
-          color: "#7a5a3a",
-          speed: 80,
-          damage: 7,
-          solid: true,
+          y: WORLD_SIZE * (0.3 + Math.floor(i / 4) * 0.22),
         }),
       );
     }
@@ -571,22 +737,26 @@ function worldContent(worldId: WorldId): {
         npcId: "keeper",
         solid: false,
       }),
+      // Crown of Seriousness — throne room north
+      spawnEnemy({
+        id: "crown_boss",
+        archetype: "crown_boss",
+        x: WORLD_SIZE * 0.5,
+        y: WORLD_SIZE * 0.22,
+      }),
     );
     for (let i = 0; i < 12; i++) {
+      const roll = hash(i, 50);
+      let arch: EnemyArchetype = "grave_mud";
+      if (roll < 0.25) arch = "bald_mud";
+      else if (roll < 0.45) arch = "seriousness_knight";
+      else if (roll < 0.55) arch = "slate_specter";
       entities.push(
-        makeEntity({
+        spawnEnemy({
           id: `crypt-mud-${i}`,
-          kind: "mudling",
-          name: "Grave Mudling",
+          archetype: arch,
           x: WORLD_SIZE * (0.2 + (i % 4) * 0.18),
-          y: WORLD_SIZE * (0.28 + Math.floor(i / 4) * 0.18),
-          hp: 48,
-          maxHp: 48,
-          radius: 11,
-          color: "#4a3a50",
-          speed: 85,
-          damage: 10,
-          solid: true,
+          y: WORLD_SIZE * (0.32 + Math.floor(i / 4) * 0.16),
         }),
       );
     }
@@ -627,7 +797,37 @@ function worldContent(worldId: WorldId): {
         damage: 0,
         solid: false,
       }),
+      makeEntity({
+        id: "arch_stink_npc",
+        kind: "npc",
+        name: "Arch-Stink",
+        x: WORLD_SIZE * 0.48,
+        y: WORLD_SIZE * 0.38,
+        hp: 60,
+        maxHp: 60,
+        radius: 12,
+        color: "#4a8a50",
+        speed: 0,
+        damage: 0,
+        npcId: "arch_stink",
+        companionId: "arch_stink",
+        solid: false,
+      }),
     );
+    for (let i = 0; i < 8; i++) {
+      const roll = hash(i, 60);
+      let arch: EnemyArchetype = "stink_cloud_wraith";
+      if (roll < 0.3) arch = "alien_ping";
+      else if (roll < 0.5) arch = "onion_mud";
+      entities.push(
+        spawnEnemy({
+          id: `cloud-e-${i}`,
+          archetype: arch,
+          x: WORLD_SIZE * (0.25 + (i % 4) * 0.15),
+          y: WORLD_SIZE * (0.3 + Math.floor(i / 4) * 0.2),
+        }),
+      );
+    }
     vehicles.push(
       vehicle(
         "cloud_bike",
@@ -686,6 +886,24 @@ export function loadWorld(state: GameState, worldId: WorldId, px?: number, py?: 
   state.player.onGround = true;
   state.camOrbit = 0;
   state.camManual = 0;
+
+  // Hide recruit NPCs already in party; re-seed active party members as followers
+  state.entities = state.entities.filter((e) => {
+    if (e.kind === "npc" && e.companionId && state.party.active.includes(e.companionId)) {
+      return false;
+    }
+    return true;
+  });
+  for (const cid of state.party.active) {
+    if (cid === "goddard") continue;
+    const already = state.entities.some((e) => e.companionId === cid && e.kind !== "npc");
+    if (!already) {
+      state.entities.push(
+        createPartyMember(cid, state.player.x + 30 + Math.random() * 20, state.player.y + 20),
+      );
+    }
+  }
+
   if (!state.quest.worldsVisited.includes(worldId)) {
     state.quest.worldsVisited.push(worldId);
   }
@@ -732,7 +950,14 @@ export function createInitialState(): GameState {
       goddardUnlocked: false,
       plankConsulted: false,
       worldsVisited: ["rtardia"],
+      seriousnessKilled: 0,
+      sirGripJoined: false,
+      crownDefeated: false,
+      rtardiaKnights: false,
     },
+    skills: defaultSkills("knight"),
+    party: { active: [], reserve: [] },
+    statuses: { bald: 0, onion: 0, serious: 0, telepathy: 0 },
     keys: new Set(),
     pointer: { x: 0, y: 0, down: false, worldX: 0, worldY: 0 },
     camera: { x: player.x, y: player.y },
@@ -757,6 +982,7 @@ export function createInitialState(): GameState {
     interiorId: null,
     interiorLabel: "",
     nextId: 1,
+    pendingClass: "knight",
   };
   loadWorld(base, "rtardia", player.x, player.y);
   return base;
@@ -765,6 +991,7 @@ export function createInitialState(): GameState {
 export function dialogueFor(
   npcId: string,
   quest: GameState["quest"],
+  skills?: GameState["skills"],
 ): { speaker: string; text: string }[] {
   if (npcId === "marshal") {
     if (quest.turnedIn) {
@@ -834,7 +1061,13 @@ export function dialogueFor(
     return [
       {
         speaker: "Bone Keeper",
-        text: "Seriousness is buried here, Majesty. Launch Grave Mudlings — impact tax on landing. Exit south.",
+        text: "Seriousness is buried here, Majesty. The Crown of Seriousness waits north. Launch them — impact tax on landing.",
+      },
+      {
+        speaker: "Bone Keeper",
+        text: quest.crownDefeated
+          ? "Crown cracked. Grip Core is yours. Seriousness can cry about it."
+          : "Phase one lectures. Phase two drones. Phase three slam. Hop the paper.",
       },
     ];
   }
@@ -846,7 +1079,73 @@ export function dialogueFor(
       },
       {
         speaker: "Plank",
-        text: "Vehicles are modular. Mods are freedom. Do it Stink? Do it Grip?",
+        text: skills
+          ? `Stink ${skills.stink} · Grip ${skills.grip} · Headband ${skills.headband}. Vehicles are modular. Do it Stink? Do it Grip?`
+          : "Vehicles are modular. Mods are freedom. Do it Stink? Do it Grip?",
+      },
+    ];
+  }
+  if (npcId === "sir_grip") {
+    if (quest.sirGripJoined) {
+      return [
+        {
+          speaker: "Sir Grip",
+          text: "FOR RTARDIA — I'm already in your party, King. Comment nothing. Just grip.",
+        },
+      ];
+    }
+    if (quest.seriousnessKilled >= 3 || quest.rtardiaKnights) {
+      return [
+        {
+          speaker: "Sir Grip",
+          text: "You crushed three agents of seriousness. Comment FOR RTARDIA — I join the adventure.",
+        },
+        {
+          speaker: "Sir Grip",
+          text: "Plate on. Cape red. Sword up. Your tank is online.",
+        },
+      ];
+    }
+    return [
+      {
+        speaker: "Sir Grip",
+        text: `Defeat 3 Seriousness units (clerks, knights, drones). Progress: ${quest.seriousnessKilled}/3. Then FOR RTARDIA.`,
+      },
+    ];
+  }
+  if (npcId === "bog_ranger") {
+    return [
+      {
+        speaker: "Bog Ranger",
+        text: "You will never find this stink twice. Scout marks on. Adventure accept — later, King.",
+      },
+    ];
+  }
+  if (npcId === "arch_stink") {
+    return [
+      {
+        speaker: "Arch-Stink",
+        text: "The aliens gave me telepathy. Stink Bolt. Funyun Cloud. Pointed hat stays on.",
+      },
+    ];
+  }
+  if (npcId === "simona") {
+    return [
+      {
+        speaker: "Simona Chill",
+        text: "Movie-and-chill energy, Majesty. Two chairs. Swamp projector. No seriousness allowed.",
+      },
+      {
+        speaker: "Simona Chill",
+        text: "Take a Telepathy skill point vibe — and a Funyun. Soft. Stupid. Wholesome-crude.",
+      },
+    ];
+  }
+  if (npcId === "hop") {
+    return [
+      {
+        speaker: "Old Man Hop",
+        text: "Slate Coaster merch energy only. Limited drop. Do it Grip?",
       },
     ];
   }

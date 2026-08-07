@@ -17,9 +17,76 @@ export type EntityKind =
   | "companion"
   | "plank"
   | "item"
-  | "vehicle";
+  | "vehicle"
+  | "familiar"
+  | "party"
+  | "seriousness";
 
-export type NpcId = "marshal" | "betty" | "croak" | "drool" | "ferry" | "keeper";
+export type CompanionId =
+  | "goddard"
+  | "plank"
+  | "sir_grip"
+  | "bog_ranger"
+  | "arch_stink"
+  | "trashcoon"
+  | "hopbun";
+
+export type EnemyArchetype =
+  | "mudling"
+  | "mud_tourist"
+  | "grave_mud"
+  | "mud_knight"
+  | "mud_mage"
+  | "mud_kinglet"
+  | "onion_mud"
+  | "bald_mud"
+  | "clerk"
+  | "auditor"
+  | "npc_drone"
+  | "growth_pain"
+  | "seriousness_knight"
+  | "crown_boss"
+  | "slate_specter"
+  | "alien_ping"
+  | "stink_cloud_wraith";
+
+export type SkillPillar = "stink" | "grip" | "headband";
+export type TierLetter = "D" | "C" | "B" | "A" | "S" | "SS";
+export type ClassId = "knight" | "tongue" | "mystic" | "moms_favorite";
+
+export type PlayerSkills = {
+  stink: number;
+  grip: number;
+  headband: number;
+  classId: ClassId;
+  skillPoints: number;
+  loyalty: Record<string, number>;
+};
+
+export type PartyState = {
+  active: CompanionId[];
+  reserve: CompanionId[];
+};
+
+export type StatusState = {
+  bald: number;
+  onion: number;
+  serious: number;
+  telepathy: number;
+};
+
+export type NpcId =
+  | "marshal"
+  | "betty"
+  | "croak"
+  | "drool"
+  | "ferry"
+  | "keeper"
+  | "simona"
+  | "hop"
+  | "sir_grip"
+  | "bog_ranger"
+  | "arch_stink";
 
 export type VehicleKind = "mudkart" | "lilybarge" | "stinkbike";
 
@@ -65,6 +132,11 @@ export type Entity = {
   jumpZ?: number;
   jumpVz?: number;
   onGround?: boolean;
+  /** expanded combat / party tags */
+  archetype?: EnemyArchetype;
+  companionId?: CompanionId;
+  bossPhase?: number;
+  tier?: TierLetter;
 };
 
 export type Projectile = {
@@ -77,7 +149,7 @@ export type Projectile = {
   damage: number;
   radius: number;
   fromPlayer: boolean;
-  kind: "stink_bolt" | "tongue" | "mud_spit";
+  kind: "stink_bolt" | "tongue" | "mud_spit" | "lecture" | "paper";
 };
 
 export type Explosion = {
@@ -149,6 +221,10 @@ export type QuestState = {
   goddardUnlocked: boolean;
   plankConsulted: boolean;
   worldsVisited: WorldId[];
+  seriousnessKilled: number;
+  sirGripJoined: boolean;
+  crownDefeated: boolean;
+  rtardiaKnights: boolean;
 };
 
 export type DialogueLine = {
@@ -169,6 +245,9 @@ export type GameState = {
   explosions: Explosion[];
   goddard: Entity | null;
   quest: QuestState;
+  skills: PlayerSkills;
+  party: PartyState;
+  statuses: StatusState;
   keys: Set<string>;
   pointer: { x: number; y: number; down: boolean; worldX: number; worldY: number };
   camera: Vec2;
@@ -197,6 +276,8 @@ export type GameState = {
   interiorId: string | null;
   interiorLabel: string;
   nextId: number;
+  /** title-screen class pick before enter */
+  pendingClass: ClassId;
 };
 
 export const SIGN_OFF = "Do it Stink? | Do it Grip?";
@@ -205,6 +286,23 @@ export const DEDICATION_LINES = [
   "For the Humble King of RTARDIA — @DoinksTheFrog",
   "Headband on. Crown optional. Forever S-Tier.",
 ];
+
+export const CLASS_LABELS: Record<ClassId, string> = {
+  knight: "Headband Knight",
+  tongue: "Bog Tongue",
+  mystic: "Chill Mystic",
+  moms_favorite: "Mom's Favorite",
+};
+
+export const COMPANION_LABELS: Record<CompanionId, string> = {
+  goddard: "Goddard",
+  plank: "Plank",
+  sir_grip: "Sir Grip",
+  bog_ranger: "Bog Ranger",
+  arch_stink: "Arch-Stink",
+  trashcoon: "Trashcoon",
+  hopbun: "Hopbun",
+};
 
 export const MOD_LABELS: Record<VehicleModId, string> = {
   turbo_wheels: "Turbo Wheels",
@@ -293,4 +391,30 @@ export function propObstacleHeight(p: PropSpec): number {
  */
 export function forwardFromYaw(yaw: number): { x: number; y: number } {
   return { x: Math.sin(yaw), y: Math.cos(yaw) };
+}
+
+/** Hostile combat targets (mudlings + seriousness faction) */
+export function isHostile(e: Entity): boolean {
+  if (e.dead) return false;
+  return e.kind === "mudling" || e.kind === "seriousness";
+}
+
+export function defaultSkills(classId: ClassId = "knight"): PlayerSkills {
+  const base: PlayerSkills = {
+    stink: 1,
+    grip: 1,
+    headband: 1,
+    classId,
+    skillPoints: 0,
+    loyalty: {},
+  };
+  if (classId === "knight") base.grip = 2;
+  if (classId === "tongue") base.stink = 2;
+  if (classId === "mystic") {
+    base.stink = 1;
+    base.grip = 1;
+    base.headband = 2;
+  }
+  if (classId === "moms_favorite") base.headband = 2;
+  return base;
 }

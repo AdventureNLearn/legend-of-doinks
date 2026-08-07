@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import { Canvas } from "@react-three/fiber";
 import { createInitialState } from "./worlds";
-import { interact, restartGame, startGame } from "./engine";
+import { interact, restartGame, startGame, spendSkillPoint } from "./engine";
 import { Scene3D } from "./Scene3D";
-import { MOD_LABELS, SIGN_OFF, WORLD_META } from "./types";
-import type { GameState } from "./types";
+import { MobilePad } from "./MobilePad";
+import {
+  CLASS_LABELS,
+  COMPANION_LABELS,
+  MOD_LABELS,
+  SIGN_OFF,
+  WORLD_META,
+  type ClassId,
+  type GameState,
+  type SkillPillar,
+} from "./types";
+
+const CLASS_OPTS: ClassId[] = ["knight", "tongue", "mystic", "moms_favorite"];
 
 export function LegendOfDoinks() {
   const stateRef = useRef<GameState>(createInitialState());
@@ -14,6 +25,24 @@ export function LegendOfDoinks() {
 
   const onHud = useCallback(() => setHudTick((t) => t + 1), []);
 
+  const doStart = useCallback(() => {
+    const state = stateRef.current;
+    if (state.phase === "title") {
+      startGame(state);
+      onHud();
+    } else if (state.phase === "dead") {
+      restartGame(state);
+      startGame(state);
+      onHud();
+    } else if (state.phase === "victory") {
+      state.phase = "playing";
+      onHud();
+    } else if (state.phase === "dialogue") {
+      interact(state);
+      onHud();
+    }
+  }, [onHud]);
+
   useEffect(() => {
     const state = stateRef.current;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -22,27 +51,18 @@ export function LegendOfDoinks() {
       state.keys.add(e.code);
 
       if (e.code === "Enter") {
-        if (state.phase === "title") startGame(state);
-        else if (state.phase === "dead") {
-          restartGame(state);
-          startGame(state);
-        } else if (state.phase === "victory") state.phase = "playing";
-        else if (state.phase === "dialogue") interact(state);
+        doStart();
         e.preventDefault();
-        onHud();
       }
-      if (e.code === "KeyE" || e.code === "KeyF") {
-        // E is also cam orbit — only interact when F
-        if (e.code === "KeyF") {
-          if (
-            state.phase === "dialogue" ||
-            state.phase === "playing" ||
-            state.phase === "interior"
-          ) {
-            interact(state);
-            e.preventDefault();
-            onHud();
-          }
+      if (e.code === "KeyF") {
+        if (
+          state.phase === "dialogue" ||
+          state.phase === "playing" ||
+          state.phase === "interior"
+        ) {
+          interact(state);
+          e.preventDefault();
+          onHud();
         }
       }
       if (e.code === "Space" && state.phase === "dialogue") {
@@ -52,6 +72,21 @@ export function LegendOfDoinks() {
       }
       if (e.code === "Space" && (state.phase === "playing" || state.phase === "interior")) {
         e.preventDefault();
+      }
+      // quick skill spend 1/2/3 when points available
+      if (state.phase === "playing" || state.phase === "interior") {
+        if (e.code === "Digit1") {
+          spendSkillPoint(state, "stink");
+          onHud();
+        }
+        if (e.code === "Digit2") {
+          spendSkillPoint(state, "grip");
+          onHud();
+        }
+        if (e.code === "Digit3") {
+          spendSkillPoint(state, "headband");
+          onHud();
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -66,7 +101,7 @@ export function LegendOfDoinks() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [onHud]);
+  }, [onHud, doStart]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -107,6 +142,13 @@ export function LegendOfDoinks() {
   const meta = WORLD_META[state.worldId];
   const vehicle = state.vehicles.find((v) => v.id === state.inVehicleId);
   const mods = vehicle?.mods || [];
+  const crown = state.entities.find((e) => e.archetype === "crown_boss" && !e.dead);
+  const showPad = phase === "playing" || phase === "interior";
+
+  const spend = (pillar: SkillPillar) => {
+    spendSkillPoint(stateRef.current, pillar);
+    onHud();
+  };
 
   return (
     <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-swamp-deep text-ui-text">
@@ -150,7 +192,7 @@ export function LegendOfDoinks() {
               stateRef.current.zoom = Math.min(2.8, stateRef.current.zoom + 0.35);
               onHud();
             }}
-            className="rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss"
+            className="hidden rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss sm:inline-flex"
           >
             − Field
           </button>
@@ -160,7 +202,7 @@ export function LegendOfDoinks() {
               stateRef.current.zoom = Math.max(0.5, stateRef.current.zoom - 0.35);
               onHud();
             }}
-            className="rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss"
+            className="hidden rounded-lg border border-ui-border bg-swamp-mid px-2 py-1.5 text-xs font-medium hover:border-moss sm:inline-flex"
           >
             + Close
           </button>
@@ -208,23 +250,58 @@ export function LegendOfDoinks() {
         </Canvas>
 
         {phase === "title" && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center bg-gradient-to-b from-black/60 via-transparent to-black/75 px-4 text-center">
-            <h2 className="text-3xl font-bold tracking-tight text-accent drop-shadow sm:text-5xl">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-gradient-to-b from-black/60 via-transparent to-black/75 px-4 text-center">
+            <h2 className="pointer-events-none text-3xl font-bold tracking-tight text-accent drop-shadow sm:text-5xl">
               Legend of Doinks
             </h2>
-            <p className="mt-3 max-w-lg text-sm font-semibold text-gold sm:text-base">
+            <p className="pointer-events-none mt-3 max-w-lg text-sm font-semibold text-gold sm:text-base">
               King of RTARDIA — @DoinksTheFrog
             </p>
-            <p className="mt-1 text-xs font-bold text-accent sm:text-sm">
-              Awesome Headband · Nose-first drives · Orbit cam
+            <p className="pointer-events-none mt-1 text-xs font-bold text-accent sm:text-sm">
+              Awesome Headband · Party · Crown boss · Skills
             </p>
-            <p className="mt-2 max-w-md text-xs text-ui-muted sm:text-sm">
-              W = forward · Q/E or right-drag = rotate camera
+            <p className="pointer-events-none mt-2 max-w-md text-xs text-ui-muted sm:text-sm">
+              Pick a class · then TAP START or press ENTER
             </p>
-            <p className="mt-8 animate-pulse text-sm font-bold text-accent sm:text-lg">
-              Press ENTER or TAP — the King enters
+
+            <div className="mt-5 flex max-w-md flex-wrap justify-center gap-2">
+              {CLASS_OPTS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stateRef.current.pendingClass = c;
+                    onHud();
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold shadow-lg transition active:scale-95 sm:text-sm ${
+                    state.pendingClass === c
+                      ? "border-gold bg-gold/20 text-gold"
+                      : "border-ui-border bg-ui-panel/90 text-ui-text hover:border-moss"
+                  }`}
+                >
+                  {CLASS_LABELS[c]}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                doStart();
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              className="mt-8 animate-pulse rounded-2xl border-2 border-accent bg-moss px-10 py-4 text-base font-black tracking-wide text-swamp-deep shadow-2xl active:scale-95 sm:text-xl"
+            >
+              TAP START
+            </button>
+            <p className="pointer-events-none mt-4 text-xs text-ui-muted">or press ENTER</p>
+            <p className="pointer-events-none mt-6 text-sm font-semibold tracking-wide text-gold">
+              {SIGN_OFF}
             </p>
-            <p className="mt-6 text-sm font-semibold tracking-wide text-gold">{SIGN_OFF}</p>
           </div>
         )}
 
@@ -243,7 +320,30 @@ export function LegendOfDoinks() {
                   style={{ width: `${hpPct * 100}%` }}
                 />
               </div>
-              <p className="mt-1 text-[10px] text-gold">Headband: Awesome</p>
+              <p className="mt-1 text-[10px] text-gold">
+                Headband: Awesome · {CLASS_LABELS[state.skills.classId]}
+              </p>
+              <div className="mt-1 space-y-0.5 text-[10px]">
+                <p>
+                  Stink <span className="text-accent">{state.skills.stink}</span> · Grip{" "}
+                  <span className="text-accent">{state.skills.grip}</span> · Band{" "}
+                  <span className="text-accent">{state.skills.headband}</span>
+                  {state.skills.skillPoints > 0 && (
+                    <span className="ml-1 text-gold">· +{state.skills.skillPoints} pts</span>
+                  )}
+                </p>
+              </div>
+              {(state.statuses.bald > 0 ||
+                state.statuses.onion > 0 ||
+                state.statuses.serious > 0 ||
+                state.statuses.telepathy > 0) && (
+                <p className="mt-0.5 text-[9px] text-ui-muted">
+                  {state.statuses.bald > 0 && "Bald · "}
+                  {state.statuses.onion > 0 && "Onion · "}
+                  {state.statuses.serious > 0 && "Serious · "}
+                  {state.statuses.telepathy > 0 && "Telepathy"}
+                </p>
+              )}
               {(state.player.jumpZ ?? 0) > 2 && (
                 <p className="text-[10px] text-accent">Hopping…</p>
               )}
@@ -257,12 +357,10 @@ export function LegendOfDoinks() {
                       {mods.map((m) => MOD_LABELS[m]).join(" · ")}
                     </p>
                   )}
-                  <p className="text-[9px] text-ui-muted">
-                    Cam orbit {(state.camOrbit * (180 / Math.PI)).toFixed(0)}° · Q/E free look
-                  </p>
                 </div>
               )}
             </div>
+
             <div className="pointer-events-none absolute right-3 top-3 z-10 w-52 rounded-lg border border-ui-border bg-ui-bg/85 p-2 backdrop-blur">
               <p className="text-[11px] font-semibold text-accent">{meta.name}</p>
               <p className="text-[10px] text-ui-muted">{meta.tagline}</p>
@@ -271,34 +369,101 @@ export function LegendOfDoinks() {
                   ? "Quest complete — roam as King"
                   : `Mudlings ${quest.mudlingsKilled}/${quest.mudlingsRequired}`}
               </p>
+              <p className="text-[10px] text-ui-muted">
+                Seriousness {quest.seriousnessKilled}
+                {quest.sirGripJoined ? " · Sir Grip ONLINE" : quest.rtardiaKnights ? " · FOR RTARDIA ready" : ""}
+              </p>
               {quest.goddardUnlocked && (
                 <p className="text-[11px] text-[#8aa0b8]">Goddard ONLINE</p>
+              )}
+              {quest.crownDefeated && (
+                <p className="text-[11px] text-gold">Crown cracked · Grip Core</p>
+              )}
+              {state.party.active.length > 0 && (
+                <p className="mt-1 text-[10px] text-accent">
+                  Party:{" "}
+                  {state.party.active
+                    .map((c) => COMPANION_LABELS[c] ?? c)
+                    .join(" · ")}
+                </p>
               )}
               <p className="mt-1 text-[10px] text-ui-muted">
                 Zoom {state.zoom.toFixed(1)}× · Worlds {quest.worldsVisited.length}/4
               </p>
-              {state.vehicleGarage.length > 0 && (
-                <p className="text-[10px] text-gold">Garage: {state.vehicleGarage.length} mods</p>
-              )}
               {state.interiorLabel && (
                 <p className="text-[11px] font-semibold text-gold">Inside: {state.interiorLabel}</p>
               )}
             </div>
+
+            {/* skill spend chips when points available */}
+            {state.skills.skillPoints > 0 && (
+              <div className="pointer-events-auto absolute left-3 top-36 z-20 flex flex-col gap-1 sm:top-40">
+                <p className="rounded bg-ui-bg/80 px-1.5 py-0.5 text-[9px] text-gold">
+                  Spend pts (1/2/3)
+                </p>
+                {(
+                  [
+                    ["stink", "Stink"],
+                    ["grip", "Grip"],
+                    ["headband", "Band"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => spend(id)}
+                    className="rounded-md border border-gold/50 bg-ui-panel/95 px-2 py-1 text-[10px] font-bold text-gold active:scale-95"
+                  >
+                    +{label}
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
 
+        {crown && phase !== "title" && (
+          <div className="pointer-events-none absolute left-1/2 top-14 z-20 w-[min(90%,20rem)] -translate-x-1/2 rounded-lg border border-gold/60 bg-black/70 px-3 py-2 backdrop-blur">
+            <p className="text-center text-[11px] font-bold text-gold">
+              Crown of Seriousness · Phase {crown.bossPhase ?? 1}
+            </p>
+            <div className="mt-1 h-2 overflow-hidden rounded bg-swamp-mid">
+              <div
+                className="h-full rounded bg-blood transition-all"
+                style={{ width: `${Math.max(0, (crown.hp / crown.maxHp) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {phase === "dialogue" && dialogue && (
-          <div className="absolute bottom-16 left-1/2 z-20 w-[min(92%,36rem)] -translate-x-1/2 rounded-xl border border-ui-border bg-ui-panel/95 p-4 shadow-2xl backdrop-blur">
+          <div className="absolute bottom-28 left-1/2 z-20 w-[min(92%,36rem)] -translate-x-1/2 rounded-xl border border-ui-border bg-ui-panel/95 p-4 shadow-2xl backdrop-blur sm:bottom-20">
             <p className="text-sm font-bold text-accent">{dialogue.speaker}</p>
             <p className="mt-2 text-sm leading-relaxed text-ui-text">{dialogue.text}</p>
-            <p className="mt-3 text-right text-[11px] text-ui-muted">F / Space / Tap — continue</p>
+            <button
+              type="button"
+              className="mt-3 w-full rounded-lg border border-accent/40 bg-swamp-mid py-2 text-xs font-bold text-accent active:scale-[0.98]"
+              onClick={() => {
+                interact(stateRef.current);
+                onHud();
+              }}
+            >
+              TAP — continue
+            </button>
           </div>
         )}
 
         {phase === "dead" && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/65 px-4 text-center">
             <p className="text-3xl font-bold text-blood">King down</p>
-            <p className="mt-2 text-sm text-ui-text">Press ENTER / TAP to rise again</p>
+            <p className="mt-2 text-sm text-ui-text">Seriousness laughs. Rise again.</p>
+            <button
+              type="button"
+              onClick={doStart}
+              className="mt-6 rounded-2xl border-2 border-accent bg-moss px-8 py-3 text-base font-black text-swamp-deep active:scale-95"
+            >
+              TAP TO RISE
+            </button>
             <p className="mt-4 font-semibold text-gold">{SIGN_OFF}</p>
           </div>
         )}
@@ -307,139 +472,38 @@ export function LegendOfDoinks() {
             <p className="text-xl font-bold text-gold">King's Protocol Online</p>
             <p className="mt-1 text-sm text-accent">Goddard + modular garage unlocked</p>
             <p className="mt-2 text-xs font-semibold text-gold">{SIGN_OFF}</p>
+            <button
+              type="button"
+              className="pointer-events-auto mt-3 rounded-lg border border-gold/50 bg-swamp-mid px-4 py-2 text-xs font-bold text-gold"
+              onClick={doStart}
+            >
+              TAP — continue
+            </button>
           </div>
         )}
 
         {state.messageTimer > 0 && state.message && phase !== "title" && (
-          <div className="pointer-events-none absolute bottom-28 left-1/2 z-10 max-w-[90%] -translate-x-1/2 rounded-lg border border-ui-border bg-ui-bg/90 px-3 py-1.5 text-center text-xs font-semibold text-gold backdrop-blur">
+          <div className="pointer-events-none absolute bottom-36 left-1/2 z-10 max-w-[90%] -translate-x-1/2 rounded-lg border border-ui-border bg-ui-bg/90 px-3 py-1.5 text-center text-xs font-semibold text-gold backdrop-blur sm:bottom-28">
             {state.message}
           </div>
         )}
 
-        <div className="pointer-events-none absolute bottom-10 right-3 z-20 flex flex-col gap-2 sm:bottom-12">
-          <button
-            type="button"
-            className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full border border-ui-border bg-ui-panel/90 text-xs font-bold text-accent shadow-lg active:scale-95"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              if (vehicle) stateRef.current.keys.add("Space");
-              else stateRef.current.keys.add("KeyR");
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              stateRef.current.keys.delete("Space");
-              stateRef.current.keys.delete("KeyR");
-            }}
-            onPointerLeave={() => {
-              stateRef.current.keys.delete("Space");
-              stateRef.current.keys.delete("KeyR");
-            }}
-          >
-            {vehicle ? "FIRE" : "ATK"}
-          </button>
-          <button
-            type="button"
-            className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full border border-accent/50 bg-ui-panel/90 text-xs font-bold text-gold shadow-lg active:scale-95"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              stateRef.current.keys.add("Space");
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              if (!vehicle) stateRef.current.keys.delete("Space");
-            }}
-            onPointerLeave={() => {
-              if (!vehicle) stateRef.current.keys.delete("Space");
-            }}
-          >
-            {vehicle ? "SP" : "JMP"}
-          </button>
-          <button
-            type="button"
-            className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full border border-ui-border bg-ui-panel/90 text-xs font-bold text-gold shadow-lg active:scale-95"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              interact(stateRef.current);
-              onHud();
-            }}
-          >
-            F
-          </button>
-        </div>
+        {/* MobilePad for play; desktop also keeps d-pad fallbacks hidden when pad is enough */}
+        <MobilePad
+          stateRef={stateRef}
+          onHud={onHud}
+          inVehicle={!!vehicle}
+          visible={showPad}
+        />
 
-        {/* Cam orbit touch pads */}
-        <div className="pointer-events-none absolute bottom-36 right-3 z-20 flex gap-1 sm:bottom-40">
-          <button
-            type="button"
-            className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-lg border border-ui-border bg-ui-panel/90 text-xs font-bold shadow active:scale-95"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              stateRef.current.keys.add("KeyQ");
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              stateRef.current.keys.delete("KeyQ");
-            }}
-            onPointerLeave={() => stateRef.current.keys.delete("KeyQ")}
-          >
-            Q
-          </button>
-          <button
-            type="button"
-            className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-lg border border-ui-border bg-ui-panel/90 text-xs font-bold shadow active:scale-95"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              stateRef.current.keys.add("KeyE");
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              stateRef.current.keys.delete("KeyE");
-            }}
-            onPointerLeave={() => stateRef.current.keys.delete("KeyE")}
-          >
-            E
-          </button>
-        </div>
-
-        <div className="pointer-events-none absolute bottom-10 left-3 z-20 grid grid-cols-3 gap-1 sm:bottom-12">
-          {(
-            [
-              [null, "KeyW", null],
-              ["KeyA", "KeyS", "KeyD"],
-            ] as const
-          ).map((row, ri) =>
-            row.map((code, ci) =>
-              code ? (
-                <button
-                  key={code}
-                  type="button"
-                  className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-lg border border-ui-border bg-ui-panel/90 text-xs font-bold shadow active:bg-swamp-fog"
-                  style={ri === 0 ? { gridColumn: 2 } : undefined}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    stateRef.current.keys.add(code);
-                  }}
-                  onPointerUp={(e) => {
-                    e.stopPropagation();
-                    stateRef.current.keys.delete(code);
-                  }}
-                  onPointerLeave={() => stateRef.current.keys.delete(code)}
-                >
-                  {code === "KeyW" ? "↑" : code === "KeyS" ? "↓" : code === "KeyA" ? "←" : "→"}
-                </button>
-              ) : (
-                <span key={`s-${ri}-${ci}`} />
-              ),
-            ),
-          )}
-        </div>
-
-        <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 bg-ui-bg/75 px-2 py-1.5 text-center text-[10px] text-ui-muted backdrop-blur sm:text-[11px]">
-          W forward · A/D steer ·{" "}
-          <span className="text-accent">Q/E or right-drag cam</span> · Space jump · R bash · F ·{" "}
-          <span className="text-gold">{SIGN_OFF}</span>
-        </div>
+        {/* Title/dead already have TAP; keep cam hint on play */}
+        {showPad && (
+          <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 bg-ui-bg/75 px-2 py-1.5 text-center text-[10px] text-ui-muted backdrop-blur sm:text-[11px]">
+            Stick move · ATK / JMP / USE · CamL/R ·{" "}
+            <span className="text-accent">1/2/3 skills</span> ·{" "}
+            <span className="text-gold">{SIGN_OFF}</span>
+          </div>
+        )}
       </div>
 
       {showCreator && (
@@ -448,7 +512,7 @@ export function LegendOfDoinks() {
             <div className="mb-3 flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-accent">Creator Mode</h2>
-                <p className="text-xs text-ui-muted">Mods, worlds, King lore — notes for Doinks.</p>
+                <p className="text-xs text-ui-muted">Mods, worlds, enemy names — notes for Doinks.</p>
               </div>
               <button
                 type="button"
@@ -461,7 +525,7 @@ export function LegendOfDoinks() {
             <textarea
               value={creatorNote}
               onChange={(e) => setCreatorNote(e.target.value)}
-              placeholder="New turret, dungeon trap, headband variant…"
+              placeholder="New enemy name, dungeon trap, headband variant…"
               className="mb-3 h-28 w-full resize-none rounded-lg border border-ui-border bg-swamp-deep p-2 text-sm outline-none focus:border-moss"
             />
             <button
