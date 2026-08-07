@@ -44,7 +44,6 @@ export function TerrainMesh({ worldId }: { worldId: WorldId }) {
       } else if (worldId === "cloud") {
         c.setHSL(0.55, 0.3, 0.5 + h * 0.08);
       } else {
-        // layered swamp palette
         if (h < 0.7) c.set("#4a6a38");
         else if (h < 1.4) c.set("#2f6b42");
         else if (h < 2.2) c.set("#3d7a4a");
@@ -53,7 +52,7 @@ export function TerrainMesh({ worldId }: { worldId: WorldId }) {
         c.offsetHSL(
           (Math.sin(wx * 0.03) + Math.cos(wz * 0.04)) * 0.01,
           0,
-          (Math.sin(wx * 0.08 + wz * 0.05)) * 0.03,
+          Math.sin(wx * 0.08 + wz * 0.05) * 0.03,
         );
       }
       pos.setY(i, h);
@@ -62,14 +61,9 @@ export function TerrainMesh({ worldId }: { worldId: WorldId }) {
     geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    // discrete water patches (not a full-map plane)
     const patches: { x: number; z: number; r: number }[] = [];
     if (worldId === "rtardia") {
-      patches.push(
-        { x: 160, z: 420, r: 72 },
-        { x: 760, z: 700, r: 82 },
-      );
-      // border pools as segments
+      patches.push({ x: 160, z: 420, r: 72 }, { x: 760, z: 700, r: 82 });
       for (let i = 0; i < 12; i++) {
         const t = (i / 12) * Math.PI * 2;
         patches.push({
@@ -103,11 +97,7 @@ export function TerrainMesh({ worldId }: { worldId: WorldId }) {
         <mesh
           key={i}
           rotation={[-Math.PI / 2, 0, 0]}
-          position={[
-            (p.x - WORLD_SIZE / 2) / SCALE,
-            0.28,
-            (p.z - WORLD_SIZE / 2) / SCALE,
-          ]}
+          position={[(p.x - WORLD_SIZE / 2) / SCALE, 0.28, (p.z - WORLD_SIZE / 2) / SCALE]}
           receiveShadow
         >
           <circleGeometry args={[p.r / SCALE, 28]} />
@@ -330,7 +320,6 @@ export function BuildingMesh({ b, worldId }: { b: Building; worldId: WorldId }) 
         <boxGeometry args={[0.28, 0.28, 0.06]} />
         <meshStandardMaterial color="#e8c547" emissive="#e8c547" emissiveIntensity={0.55} />
       </mesh>
-      {/* porch step */}
       <mesh position={[0, 0.08, d / 2 + 0.2]}>
         <boxGeometry args={[w * 0.4, 0.16, 0.35]} />
         <meshStandardMaterial color="#4a3a28" />
@@ -371,7 +360,6 @@ export function PortalMesh({
         <sphereGeometry args={[0.22, 12, 12]} />
         <meshStandardMaterial color="#a0ffd0" emissive="#40ffaa" emissiveIntensity={0.85} />
       </mesh>
-      {/* gate pillars */}
       <mesh castShadow position={[-1.1, 0.9, 0]}>
         <boxGeometry args={[0.25, 1.8, 0.25]} />
         <meshStandardMaterial color="#c9a227" metalness={0.3} />
@@ -384,46 +372,5 @@ export function PortalMesh({
   );
 }
 
-export function InteriorRoom({ label }: { label: string }) {
-  void label;
-  const cx = WORLD_SIZE / SCALE / 2;
-  const cz = WORLD_SIZE / SCALE / 2;
-  return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, 0, cz]} receiveShadow>
-        <planeGeometry args={[24, 20]} />
-        <meshStandardMaterial color="#3a2a20" />
-      </mesh>
-      <mesh position={[cx, 2, cz - 9.5]} castShadow>
-        <boxGeometry args={[24, 4, 0.45]} />
-        <meshStandardMaterial color="#2a1a14" />
-      </mesh>
-      <mesh position={[cx, 2, cz + 9.5]} castShadow>
-        <boxGeometry args={[24, 4, 0.45]} />
-        <meshStandardMaterial color="#2a1a14" />
-      </mesh>
-      <mesh position={[cx - 11.5, 2, cz]} castShadow>
-        <boxGeometry args={[0.45, 4, 20]} />
-        <meshStandardMaterial color="#2a1a14" />
-      </mesh>
-      <mesh position={[cx + 11.5, 2, cz]} castShadow>
-        <boxGeometry args={[0.45, 4, 20]} />
-        <meshStandardMaterial color="#2a1a14" />
-      </mesh>
-      <mesh castShadow position={[cx, 0.65, cz - 2.5]}>
-        <boxGeometry args={[4.5, 1.3, 1.4]} />
-        <meshStandardMaterial color="#6a4a28" />
-      </mesh>
-      <mesh position={[cx - 3, 1.2, cz - 2.5]}>
-        <sphereGeometry args={[0.2, 8, 8]} />
-        <meshStandardMaterial color="#e8c547" emissive="#e8c547" emissiveIntensity={0.6} />
-      </mesh>
-      <pointLight position={[cx, 3.2, cz]} intensity={1.5} distance={22} color="#ffd090" />
-      {/* exit rug */}
-      <mesh position={[cx, 0.04, cz + 6.5]}>
-        <boxGeometry args={[2.4, 0.08, 1.4]} />
-        <meshStandardMaterial color="#1a1008" />
-      </mesh>
-    </group>
-  );
-}
+/** Filled rooms + glowing EXIT — implementation in InteriorDecor */
+export { InteriorRoom } from "./InteriorDecor";
