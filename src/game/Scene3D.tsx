@@ -494,9 +494,19 @@ export function Scene3D({ stateRef, onHud }: Props) {
         const dx = e.clientX - lastPtr.current.x;
         const dy = e.clientY - lastPtr.current.y;
         lastPtr.current = { x: e.clientX, y: e.clientY };
-        state.camOrbit -= dx * 0.01;
-        state.camPitch = Math.max(-0.15, Math.min(1.2, state.camPitch + dy * 0.004));
-        state.camManual = 6;
+        const invX = state.controls.invertCamX ? -1 : 1;
+        const invY = state.controls.invertCamY ? -1 : 1;
+        const sense = state.controls.camSense || 1;
+        if (state.inVehicleId) {
+          state.camOrbit -= dx * 0.01 * invX * sense;
+        } else {
+          state.camYaw -= dx * 0.01 * invX * sense;
+        }
+        state.camPitch = Math.max(
+          -0.2,
+          Math.min(1.35, state.camPitch + dy * 0.004 * invY * sense),
+        );
+        state.camManual = 8;
         onHud();
         return;
       }

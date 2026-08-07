@@ -1,3 +1,4 @@
+import { DEFAULT_CONTROLS } from "./types";
 import type {
   Building,
   CompanionId,
@@ -9,8 +10,10 @@ import type {
   VehicleKind,
   VehicleModId,
   WorldId,
-} from "./types";
-import { defaultSkills } from "./types";
+} from "./types"
+// control defaults imported below;
+import { defaultSkills } from "./types"
+// control defaults imported below;
 
 /**
  * Play surface = 80×80 cells.
@@ -961,6 +964,7 @@ export function createInitialState(): GameState {
     statuses: { bald: 0, onion: 0, serious: 0, telepathy: 0 },
     keys: new Set(),
     stick: { x: 0, y: 0, active: false },
+    controls: { ...DEFAULT_CONTROLS },
     pointer: { x: 0, y: 0, down: false, worldX: 0, worldY: 0 },
     camera: { x: player.x, y: player.y },
     zoom: 1,

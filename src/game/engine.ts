@@ -22,7 +22,14 @@ import type {
   VehicleModId,
   WorldId,
 } from "./types";
-import { forwardFromYaw, isHostile, propIsSolid, propObstacleHeight } from "./types";
+import {
+  DEFAULT_CONTROLS,
+  forwardFromYaw,
+  isHostile,
+  propIsSolid,
+  propObstacleHeight,
+} from "./types";
+import type { ControlSettings } from "./types";
 
 export { WORLD_SIZE, sampleHeight, sampleWater, isOnRoad };
 
@@ -661,15 +668,17 @@ function hasMod(v: Entity, m: VehicleModId) {
 
 function stepCameraOrbit(state: GameState, dt: number) {
   const keys = state.keys;
+  const camSense = state.controls.camSense || 1;
+  const invCam = state.controls.invertCamX ? -1 : 1;
   let orbit = 0;
   if (keys.has("KeyQ") || keys.has("Comma")) orbit += 1;
   if (keys.has("KeyE") || keys.has("Period")) orbit -= 1;
+  orbit *= invCam;
   if (orbit !== 0) {
     if (state.inVehicleId) {
-      state.camOrbit += orbit * 2.8 * dt;
+      state.camOrbit += orbit * 2.8 * camSense * dt;
     } else {
-      // absolute free-look yaw on foot
-      state.camYaw += orbit * 2.8 * dt;
+      state.camYaw += orbit * 2.8 * camSense * dt;
     }
     state.camManual = 8;
   }
@@ -707,6 +716,7 @@ function screenAxes(state: GameState): { fx: number; fy: number; rx: number; ry:
   }
   const fx = Math.sin(h);
   const fy = Math.cos(h);
+  // screen-right when cam looks along F (h=0 → +Y / into scene): right = +X
   const rx = Math.cos(h);
   const ry = -Math.sin(h);
   return { fx, fy, rx, ry };
@@ -716,20 +726,32 @@ function readMoveAxes(state: GameState): { sx: number; sy: number } {
   let sx = 0;
   let sy = 0;
   const keys = state.keys;
-  const flip = state.statuses.telepathy > 0 ? -1 : 1;
+  const c = state.controls;
+  // telepathy joke status still flips briefly
+  const tele = state.statuses.telepathy > 0 ? -1 : 1;
+  const invX = (c.invertMoveX ? -1 : 1) * tele;
+  const invY = c.invertMoveY ? -1 : 1;
 
   if (keys.has("KeyW") || keys.has("ArrowUp")) sy += 1;
   if (keys.has("KeyS") || keys.has("ArrowDown")) sy -= 1;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) sx -= flip;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) sx += flip;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) sx -= 1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) sx += 1;
 
   // stick: x right, y down → forward = -y
   if (state.stick.active) {
+    const dead = Math.max(0.04, Math.min(0.4, c.stickDeadzone));
     const mag = Math.hypot(state.stick.x, state.stick.y);
-    if (mag > 0.08) {
-      return { sx: state.stick.x * flip, sy: -state.stick.y };
+    if (mag > dead) {
+      const t = Math.min(1, (mag - dead) / (1 - dead));
+      const nx = (state.stick.x / mag) * t;
+      const ny = (state.stick.y / mag) * t;
+      sx = nx;
+      sy = -ny;
     }
   }
+
+  sx *= invX;
+  sy *= invY;
 
   const len = Math.hypot(sx, sy);
   if (len > 1) {
@@ -748,28 +770,34 @@ function stepVehicle(state: GameState, dt: number) {
   if (v.attackCd > 0) v.attackCd -= dt;
 
   const keys = state.keys;
-  const flip = state.statuses.telepathy > 0 ? -1 : 1;
+  const c = state.controls;
+  const tele = state.statuses.telepathy > 0 ? -1 : 1;
+  // Player-visible: A / stick-left = nose left. Basis: +steer decreases yaw.
+  const invSteer = (c.invertSteer ? -1 : 1) * tele;
+  const invY = c.invertMoveY ? -1 : 1;
 
-  // A = left on chase cam, D = right
   let steer = 0;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) steer -= flip;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) steer += flip;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) steer -= 1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) steer += 1;
 
   let throttle = 0;
   if (keys.has("KeyW") || keys.has("ArrowUp")) throttle += 1;
   if (keys.has("KeyS") || keys.has("ArrowDown")) throttle -= 1;
 
-  // Analog stick: up = throttle, x = steer
   if (state.stick.active) {
+    const dead = Math.max(0.04, Math.min(0.4, c.stickDeadzone));
     const sm = Math.hypot(state.stick.x, state.stick.y);
-    if (sm > 0.08) {
-      throttle = -state.stick.y;
-      steer = state.stick.x * flip;
+    if (sm > dead) {
+      const t = Math.min(1, (sm - dead) / (1 - dead));
+      throttle = (-state.stick.y / sm) * t;
+      steer = (state.stick.x / sm) * t;
       if (Math.abs(steer) > 0.12) {
         steer = Math.sign(steer) * Math.min(1, Math.abs(steer) * 1.2);
       }
     }
   }
+  steer *= invSteer;
+  throttle *= invY;
 
   const turbo = hasMod(v, "turbo_wheels") ? 1.28 : 1;
   const grip = (hasMod(v, "grip_tires") ? 1.2 : 1) * (state.skills.grip >= 4 ? 1.1 : 1);
@@ -892,6 +920,7 @@ function stepOnFoot(state: GameState, dt: number) {
       p.speed *
       1.22 *
       onionSlow *
+      (state.controls.moveSense || 1) *
       (isOnRoad(state.worldId, p.x, p.y) && !state.interiorId ? 1.18 : 1) *
       ((p.jumpZ ?? 0) > 4 ? 1.06 : 1) *
       Math.min(1, len);
@@ -1315,10 +1344,12 @@ export function startGame(state: GameState) {
 }
 
 export function restartGame(state: GameState) {
+  const saved = state.controls;
   const next = createInitialState();
   Object.assign(state, next);
   state.keys = new Set();
   state.stick = { x: 0, y: 0, active: false };
+  state.controls = { ...saved };
   state.camYaw = 0;
   state.camOrbit = 0;
 }
@@ -1327,4 +1358,33 @@ export const TILE = 48;
 export const gameMap = { length: 0 };
 export function screenToWorld() {
   return { x: 0, y: 0 };
+}
+
+
+
+const CONTROLS_KEY = "lod-controls-v1";
+
+export function loadControlSettings(): ControlSettings {
+  try {
+    if (typeof localStorage === "undefined") return { ...DEFAULT_CONTROLS };
+    const raw = localStorage.getItem(CONTROLS_KEY);
+    if (!raw) return { ...DEFAULT_CONTROLS };
+    return { ...DEFAULT_CONTROLS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_CONTROLS };
+  }
+}
+
+export function saveControlSettings(c: ControlSettings) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(CONTROLS_KEY, JSON.stringify(c));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function applyControlSettings(state: GameState, partial: Partial<ControlSettings>) {
+  state.controls = { ...state.controls, ...partial };
+  saveControlSettings(state.controls);
 }

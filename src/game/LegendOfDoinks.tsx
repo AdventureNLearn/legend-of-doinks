@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import { Canvas } from "@react-three/fiber";
 import { createInitialState } from "./worlds";
-import { interact, restartGame, startGame, spendSkillPoint } from "./engine";
+import { interact, restartGame, startGame, spendSkillPoint, loadControlSettings } from "./engine";
 import { Scene3D } from "./Scene3D";
 import { MobilePad } from "./MobilePad";
+import { ControlPanel } from "./ControlPanel";
 import {
   CLASS_LABELS,
   COMPANION_LABELS,
@@ -18,9 +19,15 @@ import {
 const CLASS_OPTS: ClassId[] = ["knight", "tongue", "mystic", "moms_favorite"];
 
 export function LegendOfDoinks() {
-  const stateRef = useRef<GameState>(createInitialState());
+  const stateRef = useRef<GameState>(null!);
+  if (!stateRef.current) {
+    const s = createInitialState();
+    s.controls = loadControlSettings();
+    stateRef.current = s;
+  }
   const [hudTick, setHudTick] = useState(0);
   const [showCreator, setShowCreator] = useState(false);
+  const [showControls, setShowControls] = useState(false);
   const [creatorNote, setCreatorNote] = useState("");
 
   const onHud = useCallback(() => setHudTick((t) => t + 1), []);
@@ -167,8 +174,9 @@ export function LegendOfDoinks() {
             type="button"
             onClick={() => {
               const s = stateRef.current;
-              if (s.inVehicleId) s.camOrbit += 0.4;
-              else s.camYaw += 0.4;
+              const d = 0.4 * (s.controls.invertCamX ? -1 : 1) * (s.controls.camSense || 1);
+              if (s.inVehicleId) s.camOrbit += d;
+              else s.camYaw += d;
               s.camManual = 8;
               onHud();
             }}
@@ -181,8 +189,9 @@ export function LegendOfDoinks() {
             type="button"
             onClick={() => {
               const s = stateRef.current;
-              if (s.inVehicleId) s.camOrbit -= 0.4;
-              else s.camYaw -= 0.4;
+              const d = 0.4 * (s.controls.invertCamX ? -1 : 1) * (s.controls.camSense || 1);
+              if (s.inVehicleId) s.camOrbit -= d;
+              else s.camYaw -= d;
               s.camManual = 8;
               onHud();
             }}
@@ -212,6 +221,13 @@ export function LegendOfDoinks() {
             title="Zoom in"
           >
             +
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowControls(true)}
+            className="rounded-lg border border-gold/50 bg-swamp-mid px-2.5 py-1.5 text-xs font-bold text-gold hover:border-gold"
+          >
+            Controls
           </button>
           <button
             type="button"
@@ -306,6 +322,13 @@ export function LegendOfDoinks() {
               TAP START
             </button>
             <p className="pointer-events-none mt-4 text-xs text-ui-muted">or press ENTER</p>
+            <button
+              type="button"
+              className="pointer-events-auto mt-3 text-xs font-bold text-gold underline-offset-2 hover:underline"
+              onClick={() => setShowControls(true)}
+            >
+              Controls & invert axes
+            </button>
             <p className="pointer-events-none mt-6 text-sm font-semibold tracking-wide text-gold">
               {SIGN_OFF}
             </p>
@@ -512,6 +535,13 @@ export function LegendOfDoinks() {
           </div>
         )}
       </div>
+
+      <ControlPanel
+        stateRef={stateRef}
+        open={showControls}
+        onClose={() => setShowControls(false)}
+        onHud={onHud}
+      />
 
       {showCreator && (
         <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/50 p-4 sm:items-center">

@@ -229,6 +229,36 @@ export type DialogueLine = {
   text: string;
 };
 
+export type ControlSettings = {
+  /** flip left/right move (on foot + stick X) */
+  invertMoveX: boolean;
+  /** flip forward/back */
+  invertMoveY: boolean;
+  /** flip vehicle A/D steer */
+  invertSteer: boolean;
+  /** flip camera orbit Q/E and drag X */
+  invertCamX: boolean;
+  /** flip camera pitch drag */
+  invertCamY: boolean;
+  /** stick deadzone 0.05–0.35 */
+  stickDeadzone: number;
+  /** move sensitivity 0.5–1.5 */
+  moveSense: number;
+  /** cam orbit sensitivity 0.5–2 */
+  camSense: number;
+};
+
+export const DEFAULT_CONTROLS: ControlSettings = {
+  invertMoveX: false,
+  invertMoveY: false,
+  invertSteer: false,
+  invertCamX: false,
+  invertCamY: false,
+  stickDeadzone: 0.12,
+  moveSense: 1,
+  camSense: 1,
+};
+
 /** Analog stick: x right, y down (screen), -1..1 */
 export type StickState = {
   x: number;
@@ -255,6 +285,7 @@ export type GameState = {
   keys: Set<string>;
   /** virtual stick / gamepad axes (screen space) */
   stick: StickState;
+  controls: ControlSettings;
   pointer: { x: number; y: number; down: boolean; worldX: number; worldY: number };
   camera: Vec2;
   zoom: number;

@@ -147,11 +147,11 @@ export function MobilePad({
               e.preventDefault();
               e.stopPropagation();
               const s = stateRef.current;
-              if (s.inVehicleId) s.keys.add("KeyQ");
-              else {
-                s.camYaw += 0.35;
-                s.camManual = 8;
-              }
+              const d = 0.35 * (s.controls.invertCamX ? -1 : 1) * (s.controls.camSense || 1);
+              if (s.inVehicleId) s.camOrbit += d;
+              else s.camYaw += d;
+              s.camManual = 8;
+              onHud();
             }}
             onPointerUp={() => stateRef.current.keys.delete("KeyQ")}
             onPointerCancel={() => stateRef.current.keys.delete("KeyQ")}
@@ -167,11 +167,11 @@ export function MobilePad({
               e.preventDefault();
               e.stopPropagation();
               const s = stateRef.current;
-              if (s.inVehicleId) s.keys.add("KeyE");
-              else {
-                s.camYaw -= 0.35;
-                s.camManual = 8;
-              }
+              const d = 0.35 * (s.controls.invertCamX ? -1 : 1) * (s.controls.camSense || 1);
+              if (s.inVehicleId) s.camOrbit -= d;
+              else s.camYaw -= d;
+              s.camManual = 8;
+              onHud();
             }}
             onPointerUp={() => stateRef.current.keys.delete("KeyE")}
             onPointerCancel={() => stateRef.current.keys.delete("KeyE")}
