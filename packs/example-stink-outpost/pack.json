@@ -1,0 +1,9 @@
+{
+  "id": "example-stink-outpost",
+  "name": "Stink Outpost",
+  "version": "1.0.0",
+  "author": "AdventureNLearn",
+  "description": "Example Rtardia Expansion — festival mudlings, a stall, and a short dialogue line. Off by default.",
+  "signOff": "Do it Stink? | Do it Grip?",
+  "enabledByDefault": false
+}
