@@ -1,20 +1,16 @@
 /**
  * Rtardia Expansions — Community Contributions
- *
- * Public surface for the content-pack system.
- * See docs/PACKS.md for the author guide.
+ * Public pack API for Legend of Doinks.
  */
-
 export type {
   PackManifest,
   PackEntitySpawn,
   PackWorldDelta,
   ContentPack,
-  WorldContentBundle,
+  MergedWorldContent,
 } from "./types";
 
-export { validateManifest, validatePack } from "./validate";
-export type { ValidationResult } from "./validate";
-
-export { loadEnabledPacks, mergePackContent, clearPackCache } from "./loader";
+export { validatePack, validateManifest } from "./validate";
+export { loadEnabledPacks, mergePackContent } from "./loader";
+export type { BaseWorldContent } from "./loader";
 export { ENABLED_PACK_IDS } from "./registry";

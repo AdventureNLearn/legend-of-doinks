@@ -7,7 +7,7 @@ import type {
   EnemyArchetype,
 } from "../types";
 
-/** Manifest required by every content pack */
+/** Manifest required by every Rtardia Expansion pack */
 export type PackManifest = {
   id: string;
   name: string;
@@ -19,14 +19,14 @@ export type PackManifest = {
   enabledByDefault?: boolean;
 };
 
-/** Lightweight spawn description used by packs */
+/** Lightweight spawn descriptor — converted to Entity at merge time */
 export type PackEntitySpawn = {
   id: string;
   kind: Entity["kind"];
   name: string;
   x: number;
   y: number;
-  /** Prefer existing archetypes; custom display names are fine */
+  /** Prefer existing archetypes; custom names allowed for display only */
   archetype?: EnemyArchetype | string;
   color?: string;
   hp?: number;
@@ -38,28 +38,29 @@ export type PackEntitySpawn = {
   companionId?: string;
 };
 
-/** Additive delta applied to one world */
+/** Additive delta applied to a single world */
 export type PackWorldDelta = {
   entities?: PackEntitySpawn[];
   buildings?: Building[];
   props?: PropSpec[];
   portals?: Portal[];
-  /** Extra dialogue keyed by npcId (merged later) */
+  /** Extra dialogue lines keyed by npcId */
   dialogue?: Record<string, { speaker: string; text: string }[]>;
 };
 
-/** Full content pack */
+/** Full content pack shape */
 export type ContentPack = {
   manifest: PackManifest;
-  /** Only listed worlds receive content */
+  /** Additive deltas per world. Only listed worlds are touched. */
   worlds?: Partial<Record<WorldId, PackWorldDelta>>;
 };
 
-/** Shape returned by worldContent / merge */
-export type WorldContentBundle = {
+/** Result of merging packs into base world content */
+export type MergedWorldContent = {
   entities: Entity[];
-  vehicles: Entity[];
   buildings: Building[];
-  portals: Portal[];
   props: PropSpec[];
+  portals: Portal[];
+  /** Merged extra dialogue (npcId → lines) */
+  packDialogue: Record<string, { speaker: string; text: string }[]>;
 };

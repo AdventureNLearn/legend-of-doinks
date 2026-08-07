@@ -1,113 +1,117 @@
-import type { Entity, WorldId } from "../types";
+import type { Building, Entity, Portal, PropSpec, WorldId } from "../types";
 import type {
   ContentPack,
+  MergedWorldContent,
   PackEntitySpawn,
-  WorldContentBundle,
 } from "./types";
 import { validatePack } from "./validate";
 import { ENABLED_PACK_IDS } from "./registry";
 
-/**
- * Built-in pack modules.
- * Add new packs here when they ship in-repo.
- */
-const BUILTIN_LOADERS: Record<string, () => Promise<ContentPack>> = {
-  "example-stink-outpost": () =>
-    import("../../../packs/example-stink-outpost/content").then((m) => m.default),
+/** Static imports of known packs. Add new packs here when they land. */
+import exampleStinkOutpost from "../../../packs/example-stink-outpost/content";
+
+const KNOWN_PACKS: Record<string, ContentPack> = {
+  "example-stink-outpost": exampleStinkOutpost,
 };
 
-function spawnToEntity(spawn: PackEntitySpawn, packId: string): Entity {
-  const hp = spawn.hp ?? spawn.maxHp ?? 40;
+function spawnToEntity(packId: string, s: PackEntitySpawn): Entity {
+  const hp = s.hp ?? s.maxHp ?? 40;
   return {
-    id: `pack:${packId}:${spawn.id}`,
-    kind: spawn.kind,
-    name: spawn.name,
-    x: spawn.x,
-    y: spawn.y,
+    id: `pack:${packId}:${s.id}`,
+    kind: s.kind,
+    name: s.name,
+    x: s.x,
+    y: s.y,
     vx: 0,
     vy: 0,
     hp,
-    maxHp: spawn.maxHp ?? hp,
-    radius: spawn.radius ?? 11,
+    maxHp: s.maxHp ?? hp,
+    radius: s.radius ?? 11,
     facing: 0,
     attackCd: 0,
     flash: 0,
     dead: false,
-    color: spawn.color ?? "#6b4a2a",
-    speed: spawn.speed ?? 70,
-    damage: spawn.damage ?? 8,
+    color: s.color ?? "#6b4a2a",
+    speed: s.speed ?? 70,
+    damage: s.damage ?? 8,
     knock: 0,
-    solid: spawn.kind === "mudling" || spawn.kind === "seriousness",
-    archetype: typeof spawn.archetype === "string" ? (spawn.archetype as Entity["archetype"]) : undefined,
-    npcId: spawn.npcId as Entity["npcId"],
-    companionId: spawn.companionId as Entity["companionId"],
+    solid: s.kind === "mudling" || s.kind === "seriousness",
+    archetype: s.archetype as Entity["archetype"],
+    npcId: s.npcId as Entity["npcId"],
+    companionId: s.companionId as Entity["companionId"],
   };
 }
 
-let cache: ContentPack[] | null = null;
-
-/** Load and validate every enabled pack. Failures are logged and skipped. */
-export async function loadEnabledPacks(): Promise<ContentPack[]> {
-  if (cache) return cache;
-  const packs: ContentPack[] = [];
-
+/** Load and validate every pack listed in ENABLED_PACK_IDS. Failures are logged and skipped. */
+export function loadEnabledPacks(): ContentPack[] {
+  const out: ContentPack[] = [];
   for (const id of ENABLED_PACK_IDS) {
-    const loader = BUILTIN_LOADERS[id];
-    if (!loader) {
-      console.warn(`[Rtardia Expansions] unknown pack id: ${id}`);
+    const pack = KNOWN_PACKS[id];
+    if (!pack) {
+      console.warn(`[Rtardia Expansions] pack "${id}" not found in KNOWN_PACKS`);
       continue;
     }
-    try {
-      const pack = await loader();
-      const result = validatePack(pack);
-      if (!result.ok) {
-        console.warn(`[Rtardia Expansions] pack "${id}" rejected:`, result.errors);
-        continue;
-      }
-      packs.push(pack);
-    } catch (err) {
-      console.warn(`[Rtardia Expansions] failed to load pack "${id}":`, err);
+    const result = validatePack(pack);
+    if (!result.ok) {
+      console.warn(`[Rtardia Expansions] pack "${id}" failed validation:`, result.errors);
+      continue;
     }
+    out.push(pack);
   }
-
-  cache = packs;
-  return packs;
+  return out;
 }
 
-/** Synchronous merge for packs already loaded (or empty). */
-export function mergePackContent(
-  base: WorldContentBundle,
-  worldId: WorldId,
-  packs: ContentPack[] = [],
-): WorldContentBundle {
-  if (!packs.length) return base;
+export type BaseWorldContent = {
+  entities: Entity[];
+  buildings: Building[];
+  props: PropSpec[];
+  portals: Portal[];
+};
 
+/**
+ * Merge enabled packs into base world content (additive only).
+ * Safe to call when ENABLED_PACK_IDS is empty — returns base unchanged.
+ */
+export function mergePackContent(
+  base: BaseWorldContent,
+  worldId: WorldId,
+  packs?: ContentPack[],
+): MergedWorldContent {
+  const active = packs ?? loadEnabledPacks();
   const entities = [...base.entities];
   const buildings = [...base.buildings];
   const props = [...base.props];
   const portals = [...base.portals];
+  const packDialogue: Record<string, { speaker: string; text: string }[]> = {};
 
-  for (const pack of packs) {
+  for (const pack of active) {
     const delta = pack.worlds?.[worldId];
     if (!delta) continue;
-    for (const spawn of delta.entities || []) {
-      entities.push(spawnToEntity(spawn, pack.manifest.id));
+
+    for (const s of delta.entities ?? []) {
+      entities.push(spawnToEntity(pack.manifest.id, s));
     }
-    if (delta.buildings) buildings.push(...delta.buildings);
-    if (delta.props) props.push(...delta.props);
-    if (delta.portals) portals.push(...delta.portals);
+    for (const b of delta.buildings ?? []) {
+      buildings.push({
+        ...b,
+        id: `pack:${pack.manifest.id}:${b.id}`,
+      });
+    }
+    for (const p of delta.props ?? []) {
+      props.push(p);
+    }
+    for (const p of delta.portals ?? []) {
+      portals.push({
+        ...p,
+        id: `pack:${pack.manifest.id}:${p.id}`,
+      });
+    }
+    if (delta.dialogue) {
+      for (const [npcId, lines] of Object.entries(delta.dialogue)) {
+        packDialogue[npcId] = [...(packDialogue[npcId] ?? []), ...lines];
+      }
+    }
   }
 
-  return {
-    entities,
-    vehicles: base.vehicles,
-    buildings,
-    portals,
-    props,
-  };
-}
-
-/** Clear loader cache (tests / hot reload). */
-export function clearPackCache() {
-  cache = null;
+  return { entities, buildings, props, portals, packDialogue };
 }

@@ -2,7 +2,7 @@ import { WORLD_SIZE } from "../worlds";
 import type { ContentPack, PackManifest } from "./types";
 import type { WorldId } from "../types";
 
-const SIGN_OFF = "Do it Stink? | Do it Grip?";
+const REQUIRED_SIGNOFF = "Do it Stink? | Do it Grip?";
 
 /** Simple denylist — expand as needed. Blocks real municipality / government names. */
 const PLACE_DENYLIST: RegExp[] = [
@@ -17,91 +17,86 @@ const PLACE_DENYLIST: RegExp[] = [
   /\bwashington\s*d\.?c\.?\b/i,
   /\bwhite house\b/i,
   /\bcongress\b/i,
-  /\bparliament\b/i,
+  /\bparis\b/i,
+  /\blondon\b/i,
+  /\btokyo\b/i,
 ];
 
 const VALID_WORLDS: WorldId[] = ["rtardia", "plaza", "crypt", "cloud"];
 
-export type ValidationResult = {
-  ok: boolean;
-  errors: string[];
-};
+function textBlob(pack: ContentPack): string {
+  const parts: string[] = [
+    pack.manifest.name,
+    pack.manifest.description,
+    pack.manifest.author,
+  ];
+  for (const delta of Object.values(pack.worlds ?? {})) {
+    if (!delta) continue;
+    for (const e of delta.entities ?? []) parts.push(e.name, e.id);
+    for (const b of delta.buildings ?? []) parts.push(b.name, b.id);
+    for (const lines of Object.values(delta.dialogue ?? {})) {
+      for (const l of lines) parts.push(l.speaker, l.text);
+    }
+  }
+  return parts.join(" ");
+}
 
-function textHitsDenylist(text: string): string | null {
+export type ValidateResult = { ok: true } | { ok: false; errors: string[] };
+
+export function validateManifest(m: PackManifest): string[] {
+  const errors: string[] = [];
+  if (!m.id || !/^[a-z0-9-]+$/.test(m.id)) {
+    errors.push(`manifest.id must be kebab-case (got "${m.id}")`);
+  }
+  if (m.signOff !== REQUIRED_SIGNOFF) {
+    errors.push(`manifest.signOff must be exactly "${REQUIRED_SIGNOFF}"`);
+  }
+  if (!m.name?.trim()) errors.push("manifest.name is required");
+  if (!m.version?.trim()) errors.push("manifest.version is required");
+  if (!m.author?.trim()) errors.push("manifest.author is required");
+  return errors;
+}
+
+export function validatePack(pack: ContentPack): ValidateResult {
+  const errors: string[] = [...validateManifest(pack.manifest)];
+
+  const blob = textBlob(pack);
   for (const re of PLACE_DENYLIST) {
-    if (re.test(text)) return re.source;
+    if (re.test(blob)) {
+      errors.push(`content matches place-name denylist (${re})`);
+      break;
+    }
   }
-  return null;
-}
 
-function scanString(value: string, path: string, errors: string[]) {
-  const hit = textHitsDenylist(value);
-  if (hit) errors.push(`${path}: blocked place-name pattern (${hit})`);
-}
-
-function inBounds(x: number, y: number): boolean {
-  return x > 0 && y > 0 && x < WORLD_SIZE && y < WORLD_SIZE;
-}
-
-export function validateManifest(m: PackManifest): ValidationResult {
-  const errors: string[] = [];
-  if (!m.id || typeof m.id !== "string") errors.push("manifest.id required");
-  if (!m.name) errors.push("manifest.name required");
-  if (m.signOff !== SIGN_OFF) {
-    errors.push(`manifest.signOff must be exactly "${SIGN_OFF}"`);
-  }
-  scanString(m.name, "manifest.name", errors);
-  scanString(m.description || "", "manifest.description", errors);
-  scanString(m.author || "", "manifest.author", errors);
-  return { ok: errors.length === 0, errors };
-}
-
-export function validatePack(pack: ContentPack): ValidationResult {
-  const errors: string[] = [];
-  const man = validateManifest(pack.manifest);
-  errors.push(...man.errors);
-
-  if (!pack.worlds) return { ok: errors.length === 0, errors };
-
-  for (const [worldId, delta] of Object.entries(pack.worlds)) {
+  for (const [worldId, delta] of Object.entries(pack.worlds ?? {})) {
     if (!VALID_WORLDS.includes(worldId as WorldId)) {
-      errors.push(`unknown worldId: ${worldId}`);
+      errors.push(`unknown worldId "${worldId}"`);
       continue;
     }
     if (!delta) continue;
 
-    for (const e of delta.entities || []) {
-      if (!inBounds(e.x, e.y)) {
-        errors.push(`entity ${e.id}: coordinates out of bounds (${e.x}, ${e.y})`);
-      }
-      scanString(e.name || "", `entity.${e.id}.name`, errors);
-    }
-    for (const b of delta.buildings || []) {
-      if (!inBounds(b.x, b.y)) {
-        errors.push(`building ${b.id}: coordinates out of bounds`);
-      }
-      scanString(b.name || "", `building.${b.id}.name`, errors);
-    }
-    for (const p of delta.props || []) {
-      if (!inBounds(p.x, p.y)) {
-        errors.push(`prop at (${p.x}, ${p.y}): coordinates out of bounds`);
+    for (const e of delta.entities ?? []) {
+      if (e.x < 0 || e.x > WORLD_SIZE || e.y < 0 || e.y > WORLD_SIZE) {
+        errors.push(`entity ${e.id} out of bounds (${e.x}, ${e.y})`);
       }
     }
-    for (const p of delta.portals || []) {
-      if (!inBounds(p.x, p.y)) {
-        errors.push(`portal ${p.id}: coordinates out of bounds`);
+    for (const b of delta.buildings ?? []) {
+      if (b.x < 0 || b.x > WORLD_SIZE || b.y < 0 || b.y > WORLD_SIZE) {
+        errors.push(`building ${b.id} out of bounds (${b.x}, ${b.y})`);
       }
-      scanString(p.label || "", `portal.${p.id}.label`, errors);
     }
-    if (delta.dialogue) {
-      for (const [npcId, lines] of Object.entries(delta.dialogue)) {
-        for (const line of lines) {
-          scanString(line.speaker || "", `dialogue.${npcId}.speaker`, errors);
-          scanString(line.text || "", `dialogue.${npcId}.text`, errors);
-        }
+    for (const p of delta.props ?? []) {
+      if (p.x < 0 || p.x > WORLD_SIZE || p.y < 0 || p.y > WORLD_SIZE) {
+        errors.push(`prop at (${p.x}, ${p.y}) out of bounds`);
+      }
+    }
+    for (const p of delta.portals ?? []) {
+      if (p.x < 0 || p.x > WORLD_SIZE || p.y < 0 || p.y > WORLD_SIZE) {
+        errors.push(`portal ${p.id} out of bounds (${p.x}, ${p.y})`);
       }
     }
   }
 
-  return { ok: errors.length === 0, errors };
+  if (errors.length) return { ok: false, errors };
+  return { ok: true };
 }

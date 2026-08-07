@@ -1,8 +1,8 @@
 /**
- * Rtardia Expansions — enabled pack ids.
+ * Rtardia Expansions — enabled pack registry.
  *
- * Leave empty so the live game is unchanged.
- * Add pack ids here only after smoke-testing.
+ * Leave empty so the live game stays identical to core 0.3.0.
+ * Add pack ids here (and wire mergePackContent in worlds.ts) to activate.
  *
  * Example:
  *   export const ENABLED_PACK_IDS: string[] = ["example-stink-outpost"];
