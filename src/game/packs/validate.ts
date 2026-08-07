@@ -1,102 +1,229 @@
+/**
+ * Pack validation — rejects anything that breaks non-negotiables
+ * or could harm the core game.
+ * Do it Stink? | Do it Grip?
+ */
+
+import type { PackContent, PackManifest } from "./types";
 import { WORLD_SIZE } from "../worlds";
-import type { ContentPack, PackManifest } from "./types";
 import type { WorldId } from "../types";
 
-const REQUIRED_SIGNOFF = "Do it Stink? | Do it Grip?";
+const REQUIRED_SIGN_OFF = "Do it Stink? | Do it Grip?";
 
-/** Simple denylist — expand as needed. Blocks real municipality / government names. */
-const PLACE_DENYLIST: RegExp[] = [
-  /\bsan jose\b/i,
-  /\bcalifornia\b/i,
-  /\bunited states\b/i,
-  /\busa\b/i,
-  /\bnew york\b/i,
-  /\blos angeles\b/i,
-  /\bchicago\b/i,
-  /\bhouston\b/i,
-  /\bwashington\s*d\.?c\.?\b/i,
-  /\bwhite house\b/i,
-  /\bcongress\b/i,
-  /\bparis\b/i,
-  /\blondon\b/i,
-  /\btokyo\b/i,
+/** Simple denylist — expand carefully. Blocks real municipalities / governments. */
+const PLACE_DENYLIST = [
+  "san jose",
+  "san francisco",
+  "los angeles",
+  "new york",
+  "washington dc",
+  "washington d.c.",
+  "chicago",
+  "houston",
+  "phoenix",
+  "philadelphia",
+  "san antonio",
+  "san diego",
+  "dallas",
+  "austin",
+  "jacksonville",
+  "fort worth",
+  "columbus",
+  "charlotte",
+  "indianapolis",
+  "seattle",
+  "denver",
+  "boston",
+  "nashville",
+  "detroit",
+  "portland",
+  "las vegas",
+  "miami",
+  "atlanta",
+  "minneapolis",
+  "sacramento",
+  "oakland",
+  "berkeley",
+  "palo alto",
+  "cupertino",
+  "mountain view",
+  "united states",
+  "u.s.a",
+  "usa ",
+  "canada",
+  "mexico city",
+  "london",
+  "paris",
+  "berlin",
+  "tokyo",
+  "beijing",
+  "moscow",
 ];
 
-const VALID_WORLDS: WorldId[] = ["rtardia", "plaza", "crypt", "cloud"];
+const VALID_WORLD_IDS: WorldId[] = ["rtardia", "plaza", "crypt", "cloud"];
 
-function textBlob(pack: ContentPack): string {
-  const parts: string[] = [
-    pack.manifest.name,
-    pack.manifest.description,
-    pack.manifest.author,
-  ];
-  for (const delta of Object.values(pack.worlds ?? {})) {
-    if (!delta) continue;
-    for (const e of delta.entities ?? []) parts.push(e.name, e.id);
-    for (const b of delta.buildings ?? []) parts.push(b.name, b.id);
-    for (const lines of Object.values(delta.dialogue ?? {})) {
-      for (const l of lines) parts.push(l.speaker, l.text);
-    }
+export type ValidationIssue = {
+  level: "error" | "warn";
+  message: string;
+};
+
+export type ValidationResult = {
+  ok: boolean;
+  issues: ValidationIssue[];
+};
+
+function containsDeniedPlace(text: string): string | null {
+  const lower = text.toLowerCase();
+  for (const place of PLACE_DENYLIST) {
+    if (lower.includes(place)) return place;
   }
-  return parts.join(" ");
+  return null;
 }
 
-export type ValidateResult = { ok: true } | { ok: false; errors: string[] };
-
-export function validateManifest(m: PackManifest): string[] {
-  const errors: string[] = [];
-  if (!m.id || !/^[a-z0-9-]+$/.test(m.id)) {
-    errors.push(`manifest.id must be kebab-case (got "${m.id}")`);
-  }
-  if (m.signOff !== REQUIRED_SIGNOFF) {
-    errors.push(`manifest.signOff must be exactly "${REQUIRED_SIGNOFF}"`);
-  }
-  if (!m.name?.trim()) errors.push("manifest.name is required");
-  if (!m.version?.trim()) errors.push("manifest.version is required");
-  if (!m.author?.trim()) errors.push("manifest.author is required");
-  return errors;
+function inBounds(x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x <= WORLD_SIZE && y <= WORLD_SIZE;
 }
 
-export function validatePack(pack: ContentPack): ValidateResult {
-  const errors: string[] = [...validateManifest(pack.manifest)];
+export function validateManifest(m: PackManifest): ValidationResult {
+  const issues: ValidationIssue[] = [];
 
-  const blob = textBlob(pack);
-  for (const re of PLACE_DENYLIST) {
-    if (re.test(blob)) {
-      errors.push(`content matches place-name denylist (${re})`);
-      break;
+  if (!m.id || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)) {
+    issues.push({ level: "error", message: "manifest.id must be kebab-case" });
+  }
+  if (!m.name?.trim()) {
+    issues.push({ level: "error", message: "manifest.name is required" });
+  }
+  if (!m.version?.trim()) {
+    issues.push({ level: "error", message: "manifest.version is required" });
+  }
+  if (!m.author?.trim()) {
+    issues.push({ level: "error", message: "manifest.author is required" });
+  }
+  if (m.signOff !== REQUIRED_SIGN_OFF) {
+    issues.push({
+      level: "error",
+      message: `manifest.signOff must be exactly "${REQUIRED_SIGN_OFF}"`,
+    });
+  }
+
+  const denied = containsDeniedPlace(
+    `${m.name} ${m.description} ${m.author}`,
+  );
+  if (denied) {
+    issues.push({
+      level: "error",
+      message: `manifest contains denied place name: "${denied}"`,
+    });
+  }
+
+  return { ok: issues.every((i) => i.level !== "error"), issues };
+}
+
+export function validateContent(
+  content: PackContent,
+  packId: string,
+): ValidationResult {
+  const issues: ValidationIssue[] = [];
+
+  const checkText = (label: string, text: string) => {
+    const denied = containsDeniedPlace(text);
+    if (denied) {
+      issues.push({
+        level: "error",
+        message: `${packId}: ${label} contains denied place "${denied}"`,
+      });
+    }
+  };
+
+  for (const e of content.enemies ?? []) {
+    if (!e.id) issues.push({ level: "error", message: `${packId}: enemy missing id` });
+    if (!e.name) issues.push({ level: "error", message: `${packId}: enemy ${e.id} missing name` });
+    if (!VALID_WORLD_IDS.includes(e.worldId)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: enemy ${e.id} has invalid worldId "${e.worldId}"`,
+      });
+    }
+    if (!inBounds(e.x, e.y)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: enemy ${e.id} coordinates out of bounds`,
+      });
+    }
+    checkText(`enemy ${e.id}`, e.name);
+  }
+
+  for (const b of content.buildings ?? []) {
+    if (!b.id) issues.push({ level: "error", message: `${packId}: building missing id` });
+    if (!VALID_WORLD_IDS.includes(b.worldId)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: building ${b.id} has invalid worldId`,
+      });
+    }
+    if (!inBounds(b.x, b.y)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: building ${b.id} coordinates out of bounds`,
+      });
+    }
+    checkText(`building ${b.id}`, `${b.name}`);
+  }
+
+  for (const p of content.props ?? []) {
+    if (!VALID_WORLD_IDS.includes(p.worldId)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: prop has invalid worldId`,
+      });
+    }
+    if (!inBounds(p.x, p.y)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: prop coordinates out of bounds`,
+      });
     }
   }
 
-  for (const [worldId, delta] of Object.entries(pack.worlds ?? {})) {
-    if (!VALID_WORLDS.includes(worldId as WorldId)) {
-      errors.push(`unknown worldId "${worldId}"`);
-      continue;
+  for (const portal of content.portals ?? []) {
+    if (!VALID_WORLD_IDS.includes(portal.worldId)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: portal ${portal.id} invalid worldId`,
+      });
     }
-    if (!delta) continue;
+    if (!VALID_WORLD_IDS.includes(portal.targetWorld)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: portal ${portal.id} invalid targetWorld`,
+      });
+    }
+    if (!inBounds(portal.x, portal.y)) {
+      issues.push({
+        level: "error",
+        message: `${packId}: portal ${portal.id} coordinates out of bounds`,
+      });
+    }
+    checkText(`portal ${portal.id}`, portal.label);
+  }
 
-    for (const e of delta.entities ?? []) {
-      if (e.x < 0 || e.x > WORLD_SIZE || e.y < 0 || e.y > WORLD_SIZE) {
-        errors.push(`entity ${e.id} out of bounds (${e.x}, ${e.y})`);
-      }
-    }
-    for (const b of delta.buildings ?? []) {
-      if (b.x < 0 || b.x > WORLD_SIZE || b.y < 0 || b.y > WORLD_SIZE) {
-        errors.push(`building ${b.id} out of bounds (${b.x}, ${b.y})`);
-      }
-    }
-    for (const p of delta.props ?? []) {
-      if (p.x < 0 || p.x > WORLD_SIZE || p.y < 0 || p.y > WORLD_SIZE) {
-        errors.push(`prop at (${p.x}, ${p.y}) out of bounds`);
-      }
-    }
-    for (const p of delta.portals ?? []) {
-      if (p.x < 0 || p.x > WORLD_SIZE || p.y < 0 || p.y > WORLD_SIZE) {
-        errors.push(`portal ${p.id} out of bounds (${p.x}, ${p.y})`);
+  if (content.dialogue) {
+    for (const [key, lines] of Object.entries(content.dialogue)) {
+      for (const line of lines) {
+        checkText(`dialogue ${key}`, `${line.speaker} ${line.text}`);
       }
     }
   }
 
-  if (errors.length) return { ok: false, errors };
-  return { ok: true };
+  return { ok: issues.every((i) => i.level !== "error"), issues };
+}
+
+export function validatePack(
+  manifest: PackManifest,
+  content: PackContent,
+): ValidationResult {
+  const m = validateManifest(manifest);
+  const c = validateContent(content, manifest.id);
+  const issues = [...m.issues, ...c.issues];
+  return { ok: issues.every((i) => i.level !== "error"), issues };
 }

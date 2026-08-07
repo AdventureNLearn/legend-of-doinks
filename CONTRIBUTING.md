@@ -1,59 +1,82 @@
 # Rtardia Expansions — Community Contributions
 
-**Do it Stink? | Do it Grip?**
+This is the community contribution layer for **Legend of Doinks**.
 
-Welcome to the community expansion layer for *Legend of Doinks*.
+Thank you for wanting to contribute. This is a public tribute build dedicated to
+Doinks / Grippy Stink and @DoinksTheFrog. Contributions are welcome when they
+respect the project’s identity and keep the game fun, playable, and safe.
 
-This is where you add custom packs: new mudlings, buildings, stalls, dialogue, props, and festival energy for the Kingdom of RTARDIA.
+## Non-negotiables
 
-The core game stays stable. Your packs are **additive only**.
+These rules are enforced both socially and by the pack loader:
 
-## Non-negotiables (do not break these)
-
-1. Sign-off remains **Do it Stink? | Do it Grip?**
-2. Headband is white fabric RTARD band + red ties — **no gold halo**, no emissive gold
-3. No real-world municipality or government names in any content
-4. No secrets, API keys, or `.env` values in git (use `.env.example` only)
-5. Keep the tone: swampy, silly, wholesome-crude, S-Tier forever
+1. **Sign-off** — Keep “Do it Stink? | Do it Grip?” intact.
+2. **Headband** — White RTARD fabric band + red ties. **No gold halo.** Ever.
+3. **No real-world municipality names** in content (use fictional swamp / meme places).
+4. **No secrets** — never commit API keys, tokens, or private credentials.
+5. **Tribute tone** — wholesome-crude, friendship, mud, Grip. Not mean-spirited.
 
 ## Ways to contribute
 
-### A. Bug fixes & core improvements
-- Fork → branch → PR against `main`
-- Run `npm run typecheck` and `npm run build` before opening the PR
-- Keep changes focused; explain the "why" in the PR body
+### 1. Content packs (preferred for most people)
 
-### B. Content packs (preferred for new enemies, buildings, dialogue, props)
+Drop-in additive content. See **[docs/PACKS.md](docs/PACKS.md)** for the full
+author guide and schema.
 
-See **[docs/PACKS.md](docs/PACKS.md)** for the full schema.
+A pack can add:
+- Enemy archetypes / spawns
+- Buildings + interior themes
+- Props
+- NPCs + dialogue
+- Portals (to existing worlds only)
+- Small world decorations
 
-Quick start:
-1. Copy `packs/example-stink-outpost/`
-2. Edit `pack.json` + `content.ts`
-3. Register the pack id in `src/game/packs/registry.ts`
-4. Test that the core game still loads with your pack enabled and disabled
-5. Open a PR
+Packs **cannot**:
+- Override core WorldIds or the headband
+- Run arbitrary code
+- Reach the network
+- Break existing save/play loops
 
-Packs are **additive only**. They cannot replace core worlds or the headband.
+### 2. Core code / engine
 
-### C. Design / balance ideas
-Open an issue or use Creator Mode notes in-game. We read them.
+For changes to movement, camera, combat, UI, or the pack loader itself:
 
-## Local development
+1. Open an issue first describing the problem or idea.
+2. Keep changes small and typed (`npm run typecheck` must pass).
+3. Do not regress the locked items listed in `HANDOFF.md` and `AGENTS.md`
+   (WORLD_SIZE, pilot head-only, nose-forward vehicles, YEET, jump, cam orbit, etc.).
+4. Submit a PR with a clear description and test notes.
+
+### 3. Art, audio, documentation
+
+Sprites, screenshots, design notes, and documentation improvements are always
+welcome. Keep the headband rule.
+
+## Development setup
 
 ```bash
 npm install
-npm run dev
-npm run typecheck
-npm run build
+npm run dev          # local server
+npm run typecheck    # required before PR
+npm run build        # production check
 ```
 
-## Code style
-- TypeScript strict
-- Match existing naming and file layout in `src/game/`
-- Prefer pure data for content; keep logic in engine
+## Pull request checklist
+
+- [ ] `npm run typecheck` passes
+- [ ] No new real municipality names
+- [ ] Headband still white fabric + red ties (no gold halo)
+- [ ] Sign-off still present where appropriate
+- [ ] For packs: `validatePack()` reports no errors
+- [ ] Existing game still starts and plays with packs disabled
 
 ## License
-By contributing you agree your work is licensed under the MIT License (see LICENSE).
+
+All contributions are accepted under the MIT License (see `LICENSE`).
+
+By submitting a contribution you agree that it may be released under MIT and
+that it respects the non-negotiables above.
+
+---
 
 **Do it Stink? | Do it Grip?**

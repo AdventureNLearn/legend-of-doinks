@@ -1,117 +1,134 @@
-import type { Building, Entity, Portal, PropSpec, WorldId } from "../types";
+/**
+ * Pack loader — additive, pure-data, fail-safe.
+ * Failed packs are skipped; core game always continues.
+ * Do it Stink? | Do it Grip?
+ */
+
 import type {
-  ContentPack,
-  MergedWorldContent,
-  PackEntitySpawn,
+  LoadedPack,
+  MergedWorldExtras,
+  PackContent,
+  PackManifest,
 } from "./types";
 import { validatePack } from "./validate";
-import { ENABLED_PACK_IDS } from "./registry";
-
-/** Static imports of known packs. Add new packs here when they land. */
-import exampleStinkOutpost from "../../../packs/example-stink-outpost/content";
-
-const KNOWN_PACKS: Record<string, ContentPack> = {
-  "example-stink-outpost": exampleStinkOutpost,
-};
-
-function spawnToEntity(packId: string, s: PackEntitySpawn): Entity {
-  const hp = s.hp ?? s.maxHp ?? 40;
-  return {
-    id: `pack:${packId}:${s.id}`,
-    kind: s.kind,
-    name: s.name,
-    x: s.x,
-    y: s.y,
-    vx: 0,
-    vy: 0,
-    hp,
-    maxHp: s.maxHp ?? hp,
-    radius: s.radius ?? 11,
-    facing: 0,
-    attackCd: 0,
-    flash: 0,
-    dead: false,
-    color: s.color ?? "#6b4a2a",
-    speed: s.speed ?? 70,
-    damage: s.damage ?? 8,
-    knock: 0,
-    solid: s.kind === "mudling" || s.kind === "seriousness",
-    archetype: s.archetype as Entity["archetype"],
-    npcId: s.npcId as Entity["npcId"],
-    companionId: s.companionId as Entity["companionId"],
-  };
-}
-
-/** Load and validate every pack listed in ENABLED_PACK_IDS. Failures are logged and skipped. */
-export function loadEnabledPacks(): ContentPack[] {
-  const out: ContentPack[] = [];
-  for (const id of ENABLED_PACK_IDS) {
-    const pack = KNOWN_PACKS[id];
-    if (!pack) {
-      console.warn(`[Rtardia Expansions] pack "${id}" not found in KNOWN_PACKS`);
-      continue;
-    }
-    const result = validatePack(pack);
-    if (!result.ok) {
-      console.warn(`[Rtardia Expansions] pack "${id}" failed validation:`, result.errors);
-      continue;
-    }
-    out.push(pack);
-  }
-  return out;
-}
-
-export type BaseWorldContent = {
-  entities: Entity[];
-  buildings: Building[];
-  props: PropSpec[];
-  portals: Portal[];
-};
+import { REGISTERED_PACK_IDS } from "./registry";
+import type { WorldId } from "../types";
 
 /**
- * Merge enabled packs into base world content (additive only).
- * Safe to call when ENABLED_PACK_IDS is empty — returns base unchanged.
+ * Static import map.
+ * Because Vite/ bundlers need static analysis, every pack that can ever be
+ * enabled must be listed here. The registry controls which ones are actually
+ * loaded at runtime.
  */
-export function mergePackContent(
-  base: BaseWorldContent,
-  worldId: WorldId,
-  packs?: ContentPack[],
-): MergedWorldContent {
-  const active = packs ?? loadEnabledPacks();
-  const entities = [...base.entities];
-  const buildings = [...base.buildings];
-  const props = [...base.props];
-  const portals = [...base.portals];
-  const packDialogue: Record<string, { speaker: string; text: string }[]> = {};
+const PACK_MODULES: Record<
+  string,
+  () => Promise<{ manifest: PackManifest; content: PackContent }>
+> = {
+  // Example — enable by adding the id to REGISTERED_PACK_IDS
+  "example-stink-outpost": () =>
+    import("../../../packs/example-stink-outpost/content").then((m) => ({
+      manifest: m.manifest,
+      content: m.default,
+    })),
+};
 
-  for (const pack of active) {
-    const delta = pack.worlds?.[worldId];
-    if (!delta) continue;
+let cachedPacks: LoadedPack[] | null = null;
 
-    for (const s of delta.entities ?? []) {
-      entities.push(spawnToEntity(pack.manifest.id, s));
+/**
+ * Load and validate every pack listed in the registry.
+ * Safe to call multiple times; results are cached.
+ */
+export async function loadRegisteredPacks(): Promise<LoadedPack[]> {
+  if (cachedPacks) return cachedPacks;
+
+  const loaded: LoadedPack[] = [];
+
+  for (const id of REGISTERED_PACK_IDS) {
+    const factory = PACK_MODULES[id];
+    if (!factory) {
+      console.warn(`[packs] No module registered for pack id "${id}" — skipped`);
+      continue;
     }
-    for (const b of delta.buildings ?? []) {
-      buildings.push({
-        ...b,
-        id: `pack:${pack.manifest.id}:${b.id}`,
-      });
-    }
-    for (const p of delta.props ?? []) {
-      props.push(p);
-    }
-    for (const p of delta.portals ?? []) {
-      portals.push({
-        ...p,
-        id: `pack:${pack.manifest.id}:${p.id}`,
-      });
-    }
-    if (delta.dialogue) {
-      for (const [npcId, lines] of Object.entries(delta.dialogue)) {
-        packDialogue[npcId] = [...(packDialogue[npcId] ?? []), ...lines];
+
+    try {
+      const { manifest, content } = await factory();
+      if (manifest.id !== id) {
+        console.warn(
+          `[packs] Pack folder id "${id}" does not match manifest.id "${manifest.id}" — skipped`,
+        );
+        continue;
       }
+
+      const result = validatePack(manifest, content);
+      if (!result.ok) {
+        console.warn(`[packs] Pack "${id}" failed validation:`);
+        for (const issue of result.issues) {
+          console.warn(`  [${issue.level}] ${issue.message}`);
+        }
+        continue;
+      }
+
+      for (const issue of result.issues) {
+        if (issue.level === "warn") {
+          console.warn(`[packs] ${id}: ${issue.message}`);
+        }
+      }
+
+      loaded.push({ manifest, content });
+      console.info(`[packs] Loaded "${manifest.name}" (${manifest.id}) v${manifest.version}`);
+    } catch (err) {
+      console.warn(`[packs] Failed to load pack "${id}":`, err);
     }
   }
 
-  return { entities, buildings, props, portals, packDialogue };
+  cachedPacks = loaded;
+  return loaded;
+}
+
+/**
+ * Merge all loaded packs into a per-world extras bag.
+ * Call this from worlds.ts after the base worldContent() is built.
+ */
+export function mergePackContentForWorld(
+  packs: LoadedPack[],
+  worldId: WorldId,
+): MergedWorldExtras {
+  const extras: MergedWorldExtras = {
+    enemies: [],
+    buildings: [],
+    props: [],
+    portals: [],
+    dialogue: {},
+    interiorThemes: {},
+  };
+
+  for (const pack of packs) {
+    const c = pack.content;
+
+    for (const e of c.enemies ?? []) {
+      if (e.worldId === worldId) extras.enemies.push(e);
+    }
+    for (const b of c.buildings ?? []) {
+      if (b.worldId === worldId) extras.buildings.push(b);
+    }
+    for (const p of c.props ?? []) {
+      if (p.worldId === worldId) extras.props.push(p);
+    }
+    for (const portal of c.portals ?? []) {
+      if (portal.worldId === worldId) extras.portals.push(portal);
+    }
+    if (c.dialogue) {
+      Object.assign(extras.dialogue, c.dialogue);
+    }
+    if (c.interiorThemes) {
+      Object.assign(extras.interiorThemes, c.interiorThemes);
+    }
+  }
+
+  return extras;
+}
+
+/** Clear cache (useful for tests / hot reload) */
+export function clearPackCache() {
+  cachedPacks = null;
 }

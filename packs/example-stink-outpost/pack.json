@@ -3,7 +3,8 @@
   "name": "Stink Outpost",
   "version": "1.0.0",
   "author": "AdventureNLearn",
-  "description": "Example Rtardia Expansion — festival mudlings, a stink stall, and a short Betty line. Off by default.",
+  "description": "Example Rtardia Expansion — a small outpost near the swamp road with festival mudlings, a stall, and short dialogue. Demonstrates the community pack format.",
   "signOff": "Do it Stink? | Do it Grip?",
+  "minGameVersion": "0.3.0",
   "enabledByDefault": false
 }

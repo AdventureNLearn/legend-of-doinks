@@ -1,16 +1,21 @@
 /**
- * Rtardia Expansions — Community Contributions
- * Public pack API for Legend of Doinks.
+ * Public entry for the pack system.
+ * Do it Stink? | Do it Grip?
  */
+
 export type {
   PackManifest,
-  PackEntitySpawn,
-  PackWorldDelta,
-  ContentPack,
-  MergedWorldContent,
+  PackContent,
+  PackEnemySpawn,
+  PackBuilding,
+  PackProp,
+  PackPortal,
+  PackDialogue,
+  PackInteriorThemes,
+  LoadedPack,
+  MergedWorldExtras,
 } from "./types";
 
-export { validatePack, validateManifest } from "./validate";
-export { loadEnabledPacks, mergePackContent } from "./loader";
-export type { BaseWorldContent } from "./loader";
-export { ENABLED_PACK_IDS } from "./registry";
+export { validatePack, validateManifest, validateContent } from "./validate";
+export { loadRegisteredPacks, mergePackContentForWorld, clearPackCache } from "./loader";
+export { REGISTERED_PACK_IDS } from "./registry";

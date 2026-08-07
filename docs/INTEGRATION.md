@@ -1,46 +1,42 @@
-# Rtardia Expansions — Integration Notes (maintainers)
+# Pack system integration notes (for maintainers)
 
-**Do it Stink? | Do it Grip?**
+## Safe one-line hook in `worlds.ts`
 
-## Current status (safe default)
-
-- Pack loader, types, and validation exist under `src/game/packs/`.
-- `ENABLED_PACK_IDS` in `registry.ts` is **empty**.
-- `worlds.ts` does **not** yet call the merge helper.
-
-Result: the live 0.3.0 game is bit-identical to before the scaffolding was added.
-
-## Enabling packs later
-
-1. In `src/game/packs/registry.ts` add pack ids to `ENABLED_PACK_IDS`.
-2. In `worlds.ts` inside `loadWorld` / `worldContent`, after the base content is built:
+After the base `worldContent(worldId)` call inside `loadWorld` (or wherever content is assembled), add:
 
 ```ts
-import { mergePackContent } from "./packs";
-
-// ...
-const content = worldContent(worldId);
-const merged = mergePackContent(content, worldId);
-state.entities = merged.entities;
-// ... same for buildings, props, portals
+// --- Content packs (additive, opt-in) ---
+// See docs/PACKS.md and src/game/packs/
+// import { loadRegisteredPacks, mergePackContentForWorld } from "./packs";
+//
+// Later (async startup or cached):
+// const packs = await loadRegisteredPacks();
+// const extras = mergePackContentForWorld(packs, worldId);
+// content.entities.push(...extras.enemies mapped to full Entity);
+// content.buildings.push(...extras.buildings);
+// content.props.push(...extras.props);
+// content.portals.push(...extras.portals);
+// // dialogue merge is handled by dialogueFor() looking at extras.dialogue
 ```
 
-3. (Optional) Wire pack dialogue into `dialogueFor` by consulting a merged dialogue map.
+**Recommended first push:** ship all pack files + docs with an **empty** `REGISTERED_PACK_IDS` array and **no** active call in `worlds.ts`. That gives authors a complete, documented surface while the live 0.3.0 game remains bit-identical.
 
-## Safety guarantees
+A follow-up commit can enable the merge once one pack has been smoke-tested.
 
-- Packs are additive only.
-- Entity ids are prefixed `pack:{packId}:…` to avoid collisions with core ids (marshal, crown_boss, …).
-- Validation rejects bad sign-off, real place names, and out-of-bounds coordinates.
-- No user code is executed; packs are pure data.
+## ID collision strategy
 
-## Testing checklist before enabling a pack
+When converting `PackEnemySpawn` → `Entity`, prefix the id:
 
-- [ ] `npm run typecheck`
-- [ ] `npm run build`
-- [ ] Title → TAP START still works
-- [ ] Enter a building → exit still works
-- [ ] Vehicles still nose-forward
-- [ ] Headband still white + red ties (no gold)
+```ts
+id: `pack:${packId}:${spawn.id}`
+```
 
-**Do it Stink? | Do it Grip?**
+This prevents accidental overwrite of core entities (marshal, crown_boss, etc.).
+
+## Dialogue
+
+`dialogueFor()` can be extended to check pack dialogue maps after the core switch. Until then, pack dialogue is available for future NPCs or Creator Mode.
+
+## Interior themes
+
+`InteriorDecor` currently keys off the building `name` / label. Pack `interiorThemes` are stored for a future visual pass; they do not break existing rooms.

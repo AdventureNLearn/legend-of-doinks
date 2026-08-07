@@ -1,12 +1,13 @@
 /**
- * Rtardia Expansions — enabled pack registry.
- *
- * Leave empty so the live game stays identical to core 0.3.0.
- * Add pack ids here (and wire mergePackContent in worlds.ts) to activate.
- *
- * Example:
- *   export const ENABLED_PACK_IDS: string[] = ["example-stink-outpost"];
+ * Registry of packs that the game will attempt to load.
+ * Only packs listed here are considered.
+ * Example pack is OFF by default so the core 0.3.0 experience is unchanged.
+ * Do it Stink? | Do it Grip?
  */
-export const ENABLED_PACK_IDS: string[] = [
+
+export const REGISTERED_PACK_IDS = [
+  // Uncomment to enable the example pack during development:
   // "example-stink-outpost",
-];
+] as const;
+
+export type RegisteredPackId = (typeof REGISTERED_PACK_IDS)[number];
