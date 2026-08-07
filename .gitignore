@@ -1,0 +1,12 @@
+node_modules
+.DS_Store
+dist
+.output
+.nitro
+.tanstack
+*.log
+.env
+.env.local
+.vercel/output
+node_modules/.nitro
+/tmp
