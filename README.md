@@ -50,6 +50,15 @@ On foot: full King. In cockpit: pilot head + headband only.
 - **Deep Doink Crypt** — Crown of Seriousness  
 - **Stink Cloud Realm** — Do it Stink altitude  
 
+## Rtardia Expansions — Community Contributions
+
+Want to add your own mudlings, stalls, dialogue, or festival energy?
+
+See **[CONTRIBUTING.md](CONTRIBUTING.md)** and the pack author guide:
+**[docs/PACKS.md](docs/PACKS.md)**
+
+Example pack (off by default): `packs/example-stink-outpost/`
+
 ## Stack
 
 TanStack Start · React · Vite · Tailwind · three.js / React Three Fiber
