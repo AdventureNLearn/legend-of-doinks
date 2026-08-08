@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import { Canvas } from "@react-three/fiber";
 import { createInitialState } from "./worlds";
-import { interact, restartGame, startGame, spendSkillPoint, loadControlSettings } from "./engine";
+import { interact, restartGame, startGame, spendSkillPoint } from "./engine";
+import { loadControlSettings, forceStandardControls } from "./controlsPersistence";
 import { Scene3D } from "./Scene3D";
 import { MobilePad } from "./MobilePad";
 import { ControlPanel } from "./ControlPanel";
@@ -22,7 +23,10 @@ export function LegendOfDoinks() {
   const stateRef = useRef<GameState>(null!);
   if (!stateRef.current) {
     const s = createInitialState();
-    s.controls = loadControlSettings();
+    // Community fix: always start with standard (non-inverted) controls
+    s.controls = forceStandardControls();
+    // Also clear any legacy inverted storage on first paint
+    loadControlSettings();
     stateRef.current = s;
   }
   const [hudTick, setHudTick] = useState(0);
@@ -34,11 +38,14 @@ export function LegendOfDoinks() {
 
   const doStart = useCallback(() => {
     const state = stateRef.current;
+    // Force standard controls every time the player hits TAP START / ENTER
+    state.controls = forceStandardControls();
     if (state.phase === "title") {
       startGame(state);
       onHud();
     } else if (state.phase === "dead") {
       restartGame(state);
+      state.controls = forceStandardControls();
       startGame(state);
       onHud();
     } else if (state.phase === "victory") {
@@ -240,6 +247,7 @@ export function LegendOfDoinks() {
             type="button"
             onClick={() => {
               restartGame(stateRef.current);
+              stateRef.current.controls = forceStandardControls();
               onHud();
             }}
             className="rounded-lg border border-ui-border bg-swamp-mid px-2.5 py-1.5 text-xs font-medium hover:border-moss"
