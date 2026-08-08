@@ -1,6 +1,6 @@
 import type { ControlSettings, GameState } from "./types";
 import { DEFAULT_CONTROLS } from "./types";
-import { applyControlSettings } from "./engine";
+import { applyControlSettings, forceStandardControls } from "./controlsPersistence";
 
 type Props = {
   stateRef: React.MutableRefObject<GameState>;
@@ -96,7 +96,9 @@ export function ControlPanel({ stateRef, open, onClose, onHud }: Props) {
         <div className="mb-3 flex items-start justify-between gap-2">
           <div>
             <h2 className="text-lg font-black tracking-tight text-gold">Controls</h2>
-            <p className="text-xs text-ui-muted">Saved on this device · tweak until it feels right</p>
+            <p className="text-xs text-ui-muted">
+              Standard on every boot · invert is session-only accessibility
+            </p>
           </div>
           <button
             type="button"
@@ -174,12 +176,13 @@ export function ControlPanel({ stateRef, open, onClose, onHud }: Props) {
           <button
             type="button"
             onClick={() => {
-              applyControlSettings(stateRef.current, { ...DEFAULT_CONTROLS });
+              stateRef.current.controls = forceStandardControls();
+              applyControlSettings(stateRef.current, forceStandardControls());
               onHud();
             }}
             className="flex-1 rounded-lg border border-ui-border bg-ui-bg px-3 py-2.5 text-xs font-bold hover:border-moss"
           >
-            Reset defaults
+            Reset to standard
           </button>
           <button
             type="button"
@@ -194,6 +197,8 @@ export function ControlPanel({ stateRef, open, onClose, onHud }: Props) {
           Desktop: WASD · Q/E cam · −/+ zoom · Space jump · R attack · F use
           <br />
           Phone: stick · −/+ · ↺↻ · ATK / JMP / USE
+          <br />
+          <span className="text-gold">Standard WASD forced on every startup</span>
         </p>
       </div>
     </div>
