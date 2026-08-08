@@ -1,82 +1,31 @@
 # Legend of Doinks
 
-**A tribute open-world swamp RPG for Doinks.**
+Tribute swamp RPG for Doinks / Grippy Stink. **Do it Stink? | Do it Grip?**
 
-> **Do it Stink? | Do it Grip?**  
-> Dedicated to **Doinks** and the **Grippy Stink** — forever S-Tier.  
-> For the Humble King of RTARDIA — [@DoinksTheFrog](https://x.com/DoinksTheFrog)
+Live: [legodoinks.grok.me](https://legodoinks.grok.me)
 
-3D swamp adventure: explore Rtardia, bash mudlings, recruit Sir Grip, fight the Crown of Seriousness, pilot modular vehicles, hop crates, and keep the **Awesome Headband** sacred.
-
----
-
-## Controls
+## Controls (standard on startup)
 
 | Input | Action |
 |-------|--------|
-| **WASD** or left **stick** | Move / drive |
-| **Space** or **JMP** | Jump (on foot) |
-| **R** or **ATK** | Attack · vehicle **FIRE** |
-| **F** or **USE** | Talk · enter vehicle · doors · shrine skill spend |
-| **Q / E** or **CamL / CamR** | Orbit camera |
-| **1 / 2 / 3** | Spend skill points (Stink / Grip / Headband) |
-| **TAP START** | Title screen (phone + desktop) |
+| WASD / stick | Move / drive (camera-relative) |
+| Space | Jump |
+| R | Attack / vehicle fire |
+| F | Talk · enter vehicle · shrine skill spend |
+| Q / E | Orbit camera |
+| 1 / 2 / 3 | Spend skill points (Stink / Grip / Headband) |
 
-**Phone:** TAP START on title · left virtual stick · right ATK / JMP / USE + Cam. Keyboard stays fully live.
+**Standard WASD is forced on every boot and TAP START.** Invert toggles are optional in the Controls panel and never stick from old saves.
 
----
+See [CONTRIBUTING_CONTROLS.md](./CONTRIBUTING_CONTROLS.md) for the community fix details.
 
-## Skills & party
+## Features
 
-- **Class pick** on title: Headband Knight · Bog Tongue · Chill Mystic · Mom's Favorite  
-- **Stink / Grip / Headband** ranks (earn points from kills, Marshal, Simona, Crown)  
-- **Sir Grip** joins after 3 Seriousness kills — talk near the shrine  
-- **Goddard** unlocks on Marshal quest turn-in  
+- Awesome Headband · Party · Crown of Seriousness boss
+- Skill trees: Stink · Grip · Headband
+- Vehicles with modular garage
+- Worlds: Rtardia Swamp · Meme Plaza · Deep Doink Crypt · Stink Cloud Realm
 
-## Boss
-
-**Crown of Seriousness** — Deep Doink Crypt (north throne).  
-Phases: Lecture wave → NPC Drones → slam. Drop: **Grip Core**.
-
-## Headband (locked)
-
-White **RTARD** fabric band + red ties. **No gold halo.**  
-On foot: full King. In cockpit: pilot head + headband only.
-
-## Worlds
-
-- **Rtardia Swamp** — Kingdom of the Headband King  
-- **Meme Plaza** — rare vibes  
-- **Deep Doink Crypt** — Crown of Seriousness  
-- **Stink Cloud Realm** — Do it Stink altitude  
-
-## Rtardia Expansions — Community Contributions
-
-Want to add your own mudlings, stalls, dialogue, or festival energy?
-
-See **[CONTRIBUTING.md](CONTRIBUTING.md)** and the pack author guide:
-**[docs/PACKS.md](docs/PACKS.md)**
-
-Example pack (off by default): `packs/example-stink-outpost/`
-
-## Stack
-
-TanStack Start · React · Vite · Tailwind · three.js / React Three Fiber
-
-## Scripts
-
-| Command | Purpose |
-|---------|---------|
-| `npm run dev` | Dev server |
-| `npm run typecheck` | TypeScript check |
-| `npm run build` | Production / grok.me deploy build |
-
-## Tribute
-
-Fan tribute and lab build. Built with friendship, mud, and Grip.
+## Sign-off
 
 **Do it Stink? | Do it Grip?**
-
-## License
-
-MIT
